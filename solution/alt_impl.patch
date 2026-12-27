@@ -1,0 +1,1969 @@
+diff --git a/workspace/backend/src/main/java/pharma/config/GlobalExceptionHandler.java b/workspace/backend/src/main/java/pharma/config/GlobalExceptionHandler.java
+index 60a0154..414a433 100644
+--- a/workspace/backend/src/main/java/pharma/config/GlobalExceptionHandler.java
++++ b/workspace/backend/src/main/java/pharma/config/GlobalExceptionHandler.java
+@@ -8,6 +8,8 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
+ import org.springframework.web.bind.annotation.ExceptionHandler;
+ import org.springframework.web.bind.annotation.RestControllerAdvice;
+ import pharma.service.ApiExceptions.ConflictException;
++import pharma.service.ApiExceptions.LotRecalledException;
++import pharma.service.ApiExceptions.QuotaExceededException;
+ import pharma.service.ApiExceptions.ResourceNotFoundException;
+ import pharma.service.ApiExceptions.ValidationException;
+ 
+@@ -30,6 +32,31 @@ public class GlobalExceptionHandler {
+         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+     }
+ 
++    @ExceptionHandler(QuotaExceededException.class)
++    public ResponseEntity<Map<String, Object>> handleQuotaExceeded(QuotaExceededException ex) {
++        Map<String, Object> body = new LinkedHashMap<>();
++        body.put("error", "QUOTA_EXCEEDED");
++        body.put("message", ex.getMessage());
++        body.put("clinicId", ex.getClinicId());
++        body.put("clinicCode", ex.getClinicCode());
++        body.put("scheduleClass", ex.getScheduleClass());
++        body.put("quotaLimit", ex.getQuotaLimit());
++        body.put("usedQuota", ex.getUsedQuota());
++        body.put("remaining_quota", ex.getRemainingQuota());
++        body.put("requested_quantity", ex.getRequestedQuantity());
++        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
++    }
++
++    @ExceptionHandler(LotRecalledException.class)
++    public ResponseEntity<Map<String, Object>> handleLotRecalled(LotRecalledException ex) {
++        Map<String, Object> body = new LinkedHashMap<>();
++        body.put("error", "LOT_RECALLED");
++        body.put("message", ex.getMessage());
++        body.put("lotCode", ex.getLotCode());
++        body.put("recallReason", ex.getRecallReason());
++        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
++    }
++
+     @ExceptionHandler(ValidationException.class)
+     public ResponseEntity<Map<String, Object>> handleValidation(ValidationException ex) {
+         Map<String, Object> body = new LinkedHashMap<>();
+diff --git a/workspace/backend/src/main/java/pharma/controller/ClinicController.java b/workspace/backend/src/main/java/pharma/controller/ClinicController.java
+index b043786..b83e6de 100644
+--- a/workspace/backend/src/main/java/pharma/controller/ClinicController.java
++++ b/workspace/backend/src/main/java/pharma/controller/ClinicController.java
+@@ -2,23 +2,33 @@ package pharma.controller;
+ 
+ import java.util.List;
+ import org.springframework.web.bind.annotation.GetMapping;
++import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestMapping;
+ import org.springframework.web.bind.annotation.RestController;
++import pharma.dto.QuotaSummaryDto;
+ import pharma.model.Clinic;
+ import pharma.repository.ClinicRepository;
++import pharma.service.QuotaService;
+ 
+ @RestController
+ @RequestMapping("/api/clinics")
+ public class ClinicController {
+ 
+     private final ClinicRepository clinicRepository;
++    private final QuotaService quotaService;
+ 
+-    public ClinicController(ClinicRepository clinicRepository) {
++    public ClinicController(ClinicRepository clinicRepository, QuotaService quotaService) {
+         this.clinicRepository = clinicRepository;
++        this.quotaService = quotaService;
+     }
+ 
+     @GetMapping({"", "/"})
+     public List<Clinic> listClinics() {
+         return clinicRepository.findAll();
+     }
++
++    @GetMapping("/{id}/quotas")
++    public List<QuotaSummaryDto> getClinicQuotas(@PathVariable long id) {
++        return quotaService.getClinicQuotas(id);
++    }
+ }
+diff --git a/workspace/backend/src/main/java/pharma/controller/RecallController.java b/workspace/backend/src/main/java/pharma/controller/RecallController.java
+index d875275..be4750c 100644
+--- a/workspace/backend/src/main/java/pharma/controller/RecallController.java
++++ b/workspace/backend/src/main/java/pharma/controller/RecallController.java
+@@ -1,32 +1,37 @@
+ package pharma.controller;
+ 
+-import java.util.Map;
+-import org.springframework.http.HttpStatus;
++import java.util.List;
+ import org.springframework.http.ResponseEntity;
++import org.springframework.web.bind.annotation.GetMapping;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.PostMapping;
+ import org.springframework.web.bind.annotation.RequestBody;
+ import org.springframework.web.bind.annotation.RequestMapping;
+ import org.springframework.web.bind.annotation.RestController;
+ import pharma.dto.RecallRequest;
++import pharma.dto.RecallResponse;
++import pharma.service.RecallService;
+ 
+-/**
+- * V1 baseline placeholder for lot recall quarantine workflows.
+- * Requirement change implements atomic lot quarantine and RECALL_HOLD transitions here.
+- */
+ @RestController
+ @RequestMapping("/api")
+ public class RecallController {
+ 
++    private final RecallService recallService;
++
++    public RecallController(RecallService recallService) {
++        this.recallService = recallService;
++    }
++
+     @PostMapping("/lots/{lotCode}/recall")
+-    public ResponseEntity<Map<String, Object>> recallLot(
++    public ResponseEntity<RecallResponse> recallLot(
+             @PathVariable String lotCode,
+             @RequestBody(required = false) RecallRequest request
+     ) {
+-        return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).body(Map.of(
+-                "error", "NOT_IMPLEMENTED",
+-                "message", "Lot recall quarantine workflow is not implemented in V1 baseline",
+-                "lotCode", lotCode
+-        ));
++        return ResponseEntity.ok(recallService.recallLot(lotCode, request));
++    }
++
++    @GetMapping({"/recalls", "/recalls/"})
++    public List<RecallResponse> listRecalls() {
++        return recallService.listActiveRecalls();
+     }
+ }
+diff --git a/workspace/backend/src/main/java/pharma/dto/OrderLineResponse.java b/workspace/backend/src/main/java/pharma/dto/OrderLineResponse.java
+index 1314e48..459a090 100644
+--- a/workspace/backend/src/main/java/pharma/dto/OrderLineResponse.java
++++ b/workspace/backend/src/main/java/pharma/dto/OrderLineResponse.java
+@@ -10,6 +10,8 @@ public record OrderLineResponse(
+         String scheduleClass,
+         int quantity,
+         BigDecimal unitPrice,
+-        BigDecimal lineTotal
++        BigDecimal lineTotal,
++        String lineStatus,
++        Long parentLineId
+ ) {
+ }
+diff --git a/workspace/backend/src/main/java/pharma/dto/QuotaSummaryDto.java b/workspace/backend/src/main/java/pharma/dto/QuotaSummaryDto.java
+new file mode 100644
+index 0000000..b6407af
+--- /dev/null
++++ b/workspace/backend/src/main/java/pharma/dto/QuotaSummaryDto.java
+@@ -0,0 +1,13 @@
++package pharma.dto;
++
++import com.fasterxml.jackson.annotation.JsonProperty;
++
++public record QuotaSummaryDto(
++        String scheduleClass,
++        int quotaLimit,
++        int used30d,
++        @JsonProperty("remaining_quota") int remainingQuota,
++        int windowDays,
++        boolean nearLimit
++) {
++}
+diff --git a/workspace/backend/src/main/java/pharma/dto/RecallResponse.java b/workspace/backend/src/main/java/pharma/dto/RecallResponse.java
+new file mode 100644
+index 0000000..bbd5e7f
+--- /dev/null
++++ b/workspace/backend/src/main/java/pharma/dto/RecallResponse.java
+@@ -0,0 +1,17 @@
++package pharma.dto;
++
++import java.time.Instant;
++import java.util.List;
++
++public record RecallResponse(
++        String lotCode,
++        String skuCode,
++        String drugName,
++        boolean recalled,
++        String recallReason,
++        Instant recalledAt,
++        int heldOrderCount,
++        List<Long> heldOrderIds,
++        int shippedOrderCount
++) {
++}
+diff --git a/workspace/backend/src/main/java/pharma/model/OrderLineRecord.java b/workspace/backend/src/main/java/pharma/model/OrderLineRecord.java
+index 898c0d6..868cbf8 100644
+--- a/workspace/backend/src/main/java/pharma/model/OrderLineRecord.java
++++ b/workspace/backend/src/main/java/pharma/model/OrderLineRecord.java
+@@ -12,6 +12,8 @@ public record OrderLineRecord(
+         String scheduleClass,
+         int quantity,
+         BigDecimal unitPrice,
+-        BigDecimal lineTotal
++        BigDecimal lineTotal,
++        String lineStatus,
++        Long parentLineId
+ ) {
+ }
+diff --git a/workspace/backend/src/main/java/pharma/model/SkuLot.java b/workspace/backend/src/main/java/pharma/model/SkuLot.java
+index ca8952f..72aca21 100644
+--- a/workspace/backend/src/main/java/pharma/model/SkuLot.java
++++ b/workspace/backend/src/main/java/pharma/model/SkuLot.java
+@@ -13,7 +13,10 @@ public record SkuLot(
+         int availableQty,
+         BigDecimal unitPrice,
+         LocalDate expiresOn,
+-        Instant createdAt
++        Instant createdAt,
++        boolean recalled,
++        String recallReason,
++        Instant recalledAt
+ ) {
+     public boolean isControlled() {
+         return "CII".equals(scheduleClass)
+diff --git a/workspace/backend/src/main/java/pharma/repository/LotRepository.java b/workspace/backend/src/main/java/pharma/repository/LotRepository.java
+index dffa822..3577440 100644
+--- a/workspace/backend/src/main/java/pharma/repository/LotRepository.java
++++ b/workspace/backend/src/main/java/pharma/repository/LotRepository.java
+@@ -2,29 +2,38 @@ package pharma.repository;
+ 
+ import java.sql.ResultSet;
+ import java.sql.SQLException;
++import java.sql.Timestamp;
++import java.time.Instant;
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.List;
+ import java.util.Optional;
+ import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
++import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+ import org.springframework.stereotype.Repository;
+ import pharma.model.SkuLot;
+ 
+ @Repository
+ public class LotRepository {
+ 
++    private static final String BASE_SELECT = """
++            SELECT id, lot_code, sku_code, drug_name, schedule_class,
++                   available_qty, unit_price, expires_on, created_at,
++                   recalled, recall_reason, recalled_at
++            FROM sku_lots
++            """;
++
+     private final JdbcTemplate jdbc;
++    private final NamedParameterJdbcTemplate namedJdbc;
+ 
+-    public LotRepository(JdbcTemplate jdbc) {
++    public LotRepository(JdbcTemplate jdbc, NamedParameterJdbcTemplate namedJdbc) {
+         this.jdbc = jdbc;
++        this.namedJdbc = namedJdbc;
+     }
+ 
+     public List<SkuLot> findAll(String scheduleClass, String search) {
+-        StringBuilder sql = new StringBuilder("""
+-                SELECT id, lot_code, sku_code, drug_name, schedule_class,
+-                       available_qty, unit_price, expires_on, created_at
+-                FROM sku_lots
+-                WHERE 1 = 1
+-                """);
++        StringBuilder sql = new StringBuilder(BASE_SELECT).append(" WHERE 1 = 1");
+         List<Object> params = new ArrayList<>();
+         if (scheduleClass != null && !scheduleClass.isBlank()) {
+             sql.append(" AND schedule_class = ?");
+@@ -42,21 +51,65 @@ public class LotRepository {
+     }
+ 
+     public Optional<SkuLot> findByLotCode(String lotCode) {
+-        String sql = """
+-                SELECT id, lot_code, sku_code, drug_name, schedule_class,
+-                       available_qty, unit_price, expires_on, created_at
+-                FROM sku_lots
+-                WHERE lot_code = ?
+-                """;
+-        List<SkuLot> rows = jdbc.query(sql, LotRepository::mapRow, lotCode);
++        List<SkuLot> rows = jdbc.query(BASE_SELECT + " WHERE lot_code = ?", LotRepository::mapRow, lotCode);
+         return rows.stream().findFirst();
+     }
+ 
++    public List<SkuLot> findByLotCodes(List<String> lotCodes) {
++        if (lotCodes.isEmpty()) {
++            return Collections.emptyList();
++        }
++        String sql = BASE_SELECT + " WHERE lot_code IN (:codes) ORDER BY id ASC";
++        return namedJdbc.query(sql, new MapSqlParameterSource("codes", lotCodes), LotRepository::mapRow);
++    }
++
++    public List<SkuLot> findRecalledLots() {
++        return jdbc.query(
++                BASE_SELECT + " WHERE recalled = TRUE ORDER BY recalled_at DESC, id ASC",
++                LotRepository::mapRow
++        );
++    }
++
+     public void updateAvailableQty(long lotId, int newAvailableQty) {
+         jdbc.update("UPDATE sku_lots SET available_qty = ? WHERE id = ?", newAvailableQty, lotId);
+     }
+ 
++    public void markRecalled(long lotId, String reason, Instant recalledAt) {
++        jdbc.update(
++                "UPDATE sku_lots SET recalled = TRUE, recall_reason = ?, recalled_at = ? WHERE id = ?",
++                reason,
++                Timestamp.from(recalledAt),
++                lotId
++        );
++    }
++
++    public void insertRecallAudit(
++            long lotId,
++            String lotCode,
++            String reason,
++            String actor,
++            int ordersHeld,
++            int ordersShipped,
++            Instant recordedAt
++    ) {
++        jdbc.update(
++                """
++                INSERT INTO recall_audit_log
++                    (lot_id, lot_code, reason, actor, orders_held, orders_shipped, recorded_at)
++                VALUES (?, ?, ?, ?, ?, ?, ?)
++                """,
++                lotId,
++                lotCode,
++                reason,
++                actor,
++                ordersHeld,
++                ordersShipped,
++                Timestamp.from(recordedAt)
++        );
++    }
++
+     private static SkuLot mapRow(ResultSet rs, int rowNum) throws SQLException {
++        Timestamp recalledTs = rs.getTimestamp("recalled_at");
+         return new SkuLot(
+                 rs.getLong("id"),
+                 rs.getString("lot_code"),
+@@ -66,7 +119,10 @@ public class LotRepository {
+                 rs.getInt("available_qty"),
+                 rs.getBigDecimal("unit_price"),
+                 rs.getDate("expires_on").toLocalDate(),
+-                rs.getTimestamp("created_at").toInstant()
++                rs.getTimestamp("created_at").toInstant(),
++                rs.getBoolean("recalled"),
++                rs.getString("recall_reason"),
++                recalledTs != null ? recalledTs.toInstant() : null
+         );
+     }
+ }
+diff --git a/workspace/backend/src/main/java/pharma/repository/OrderRepository.java b/workspace/backend/src/main/java/pharma/repository/OrderRepository.java
+index 5c5f82e..97e297d 100644
+--- a/workspace/backend/src/main/java/pharma/repository/OrderRepository.java
++++ b/workspace/backend/src/main/java/pharma/repository/OrderRepository.java
+@@ -66,12 +66,15 @@ public class OrderRepository {
+             long lotId,
+             int quantity,
+             BigDecimal unitPrice,
+-            BigDecimal lineTotal
++            BigDecimal lineTotal,
++            String lineStatus,
++            Long parentLineId
+     ) {
+         Long lineId = jdbc.queryForObject(
+                 """
+-                INSERT INTO order_lines (order_id, lot_id, quantity, unit_price, line_total)
+-                VALUES (?, ?, ?, ?, ?)
++                INSERT INTO order_lines
++                    (order_id, lot_id, quantity, unit_price, line_total, line_status, parent_line_id)
++                VALUES (?, ?, ?, ?, ?, ?, ?)
+                 RETURNING id
+                 """,
+                 Long.class,
+@@ -79,7 +82,9 @@ public class OrderRepository {
+                 lotId,
+                 quantity,
+                 unitPrice,
+-                lineTotal
++                lineTotal,
++                lineStatus,
++                parentLineId
+         );
+         if (lineId == null) {
+             throw new IllegalStateException("order_lines insert returned null id");
+@@ -127,7 +132,8 @@ public class OrderRepository {
+         }
+         String sql = """
+                 SELECT ol.id, ol.order_id, ol.lot_id, l.lot_code, l.sku_code,
+-                       l.drug_name, l.schedule_class, ol.quantity, ol.unit_price, ol.line_total
++                       l.drug_name, l.schedule_class, ol.quantity, ol.unit_price,
++                       ol.line_total, ol.line_status, ol.parent_line_id
+                 FROM order_lines ol
+                 JOIN sku_lots l ON l.id = ol.lot_id
+                 WHERE ol.order_id IN (:orderIds)
+@@ -159,6 +165,8 @@ public class OrderRepository {
+     }
+ 
+     private static OrderLineRecord mapLine(ResultSet rs, int rowNum) throws SQLException {
++        long rawParent = rs.getLong("parent_line_id");
++        Long parentLineId = rs.wasNull() ? null : rawParent;
+         return new OrderLineRecord(
+                 rs.getLong("id"),
+                 rs.getLong("order_id"),
+@@ -169,7 +177,9 @@ public class OrderRepository {
+                 rs.getString("schedule_class"),
+                 rs.getInt("quantity"),
+                 rs.getBigDecimal("unit_price"),
+-                rs.getBigDecimal("line_total")
++                rs.getBigDecimal("line_total"),
++                rs.getString("line_status"),
++                parentLineId
+         );
+     }
+ }
+diff --git a/workspace/backend/src/main/java/pharma/repository/WindowQuotaRecallRepository.java b/workspace/backend/src/main/java/pharma/repository/WindowQuotaRecallRepository.java
+new file mode 100644
+index 0000000..5ed3108
+--- /dev/null
++++ b/workspace/backend/src/main/java/pharma/repository/WindowQuotaRecallRepository.java
+@@ -0,0 +1,97 @@
++package pharma.repository;
++
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++@Repository
++public class WindowQuotaRecallRepository {
++
++    private final JdbcTemplate jdbc;
++
++    public WindowQuotaRecallRepository(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /**
++     * Computes rolling 30-day controlled-substance consumption per schedule using a SQL window CTE.
++     */
++    public Map<String, Integer> rolling30dUsageByScheduleWindow(long clinicId) {
++        String sql = """
++                WITH windowed AS (
++                    SELECT l.schedule_class,
++                           SUM(ol.quantity) OVER (PARTITION BY o.clinic_id, l.schedule_class) AS sched_total
++                    FROM orders o
++                    JOIN order_lines ol ON ol.order_id = o.id
++                    JOIN sku_lots l ON l.id = ol.lot_id
++                    WHERE o.clinic_id = ?
++                      AND l.schedule_class IN ('CII', 'CIII', 'CIV')
++                      AND o.status <> 'CANCELLED'
++                      AND o.placed_at >= NOW() - INTERVAL '30 days'
++                )
++                SELECT DISTINCT schedule_class, sched_total
++                FROM windowed
++                """;
++        Map<String, Integer> usage = new LinkedHashMap<>();
++        jdbc.query(sql, rs -> {
++            usage.put(rs.getString("schedule_class"), rs.getInt("sched_total"));
++        }, clinicId);
++        return usage;
++    }
++
++    public List<Long> holdUnshippedOrdersForLotCte(long lotId) {
++        String sql = """
++                WITH affected AS (
++                    SELECT DISTINCT o.id
++                    FROM orders o
++                    JOIN order_lines ol ON ol.order_id = o.id
++                    WHERE ol.lot_id = ?
++                      AND o.status NOT IN ('SHIPPED', 'CANCELLED', 'RECALL_HOLD')
++                ),
++                upd_orders AS (
++                    UPDATE orders
++                    SET status = 'RECALL_HOLD'
++                    WHERE id IN (SELECT id FROM affected)
++                    RETURNING id
++                ),
++                upd_lines AS (
++                    UPDATE order_lines
++                    SET line_status = 'RECALL_HOLD'
++                    WHERE order_id IN (SELECT id FROM upd_orders)
++                    RETURNING order_id
++                )
++                SELECT id FROM upd_orders ORDER BY id ASC
++                """;
++        return jdbc.queryForList(sql, Long.class, lotId);
++    }
++
++    public List<Long> findHeldOrderIdsForLot(long lotId) {
++        return jdbc.queryForList(
++                """
++                SELECT DISTINCT o.id
++                FROM orders o
++                JOIN order_lines ol ON ol.order_id = o.id
++                WHERE ol.lot_id = ? AND o.status = 'RECALL_HOLD'
++                ORDER BY o.id ASC
++                """,
++                Long.class,
++                lotId
++        );
++    }
++
++    public int countShippedOrdersForLot(long lotId) {
++        Integer count = jdbc.queryForObject(
++                """
++                SELECT COUNT(DISTINCT o.id)
++                FROM orders o
++                JOIN order_lines ol ON ol.order_id = o.id
++                WHERE ol.lot_id = ? AND o.status = 'SHIPPED'
++                """,
++                Integer.class,
++                lotId
++        );
++        return count != null ? count : 0;
++    }
++}
+diff --git a/workspace/backend/src/main/java/pharma/service/ApiExceptions.java b/workspace/backend/src/main/java/pharma/service/ApiExceptions.java
+index cdc245c..a8bae0e 100644
+--- a/workspace/backend/src/main/java/pharma/service/ApiExceptions.java
++++ b/workspace/backend/src/main/java/pharma/service/ApiExceptions.java
+@@ -42,4 +42,83 @@ public final class ApiExceptions {
+             return violations;
+         }
+     }
++
++    public static final class QuotaExceededException extends RuntimeException {
++        private static final long serialVersionUID = 1L;
++        private final long clinicId;
++        private final String clinicCode;
++        private final String scheduleClass;
++        private final int quotaLimit;
++        private final int usedQuota;
++        private final int remainingQuota;
++        private final int requestedQuantity;
++
++        public QuotaExceededException(
++                long clinicId,
++                String clinicCode,
++                String scheduleClass,
++                int quotaLimit,
++                int usedQuota,
++                int remainingQuota,
++                int requestedQuantity
++        ) {
++            super("Rolling 30-day " + scheduleClass + " quota exceeded for clinic " + clinicCode
++                    + ": requested " + requestedQuantity + ", remaining_quota " + remainingQuota);
++            this.clinicId = clinicId;
++            this.clinicCode = clinicCode;
++            this.scheduleClass = scheduleClass;
++            this.quotaLimit = quotaLimit;
++            this.usedQuota = usedQuota;
++            this.remainingQuota = remainingQuota;
++            this.requestedQuantity = requestedQuantity;
++        }
++
++        public long getClinicId() {
++            return clinicId;
++        }
++
++        public String getClinicCode() {
++            return clinicCode;
++        }
++
++        public String getScheduleClass() {
++            return scheduleClass;
++        }
++
++        public int getQuotaLimit() {
++            return quotaLimit;
++        }
++
++        public int getUsedQuota() {
++            return usedQuota;
++        }
++
++        public int getRemainingQuota() {
++            return remainingQuota;
++        }
++
++        public int getRequestedQuantity() {
++            return requestedQuantity;
++        }
++    }
++
++    public static final class LotRecalledException extends RuntimeException {
++        private static final long serialVersionUID = 1L;
++        private final String lotCode;
++        private final String recallReason;
++
++        public LotRecalledException(String lotCode, String recallReason) {
++            super("Lot " + lotCode + " is under recall quarantine: " + recallReason);
++            this.lotCode = lotCode;
++            this.recallReason = recallReason;
++        }
++
++        public String getLotCode() {
++            return lotCode;
++        }
++
++        public String getRecallReason() {
++            return recallReason;
++        }
++    }
+ }
+diff --git a/workspace/backend/src/main/java/pharma/service/OrderService.java b/workspace/backend/src/main/java/pharma/service/OrderService.java
+index 1c9bfde..b7b027f 100644
+--- a/workspace/backend/src/main/java/pharma/service/OrderService.java
++++ b/workspace/backend/src/main/java/pharma/service/OrderService.java
+@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Map;
+ import org.springframework.stereotype.Service;
+-import org.springframework.transaction.annotation.Transactional;
+ import pharma.dto.CreateOrderRequest;
+ import pharma.dto.OrderLineResponse;
+ import pharma.dto.OrderResponse;
+@@ -19,8 +18,10 @@ import pharma.model.SkuLot;
+ import pharma.repository.ClinicRepository;
+ import pharma.repository.LotRepository;
+ import pharma.repository.OrderRepository;
+-import pharma.service.ApiExceptions.ConflictException;
++import pharma.service.ApiExceptions.LotRecalledException;
+ import pharma.service.ApiExceptions.ResourceNotFoundException;
++import pharma.service.SplitAllocationPlanner.LineAllocation;
++import pharma.service.SplitAllocationPlanner.OrderAllocationPlan;
+ 
+ @Service
+ public class OrderService {
+@@ -30,19 +31,22 @@ public class OrderService {
+     private final OrderRepository orderRepository;
+     private final QuotaService quotaService;
+     private final OrderValidator orderValidator;
++    private final SerializableTxExecutor txExecutor;
+ 
+     public OrderService(
+             ClinicRepository clinicRepository,
+             LotRepository lotRepository,
+             OrderRepository orderRepository,
+             QuotaService quotaService,
+-            OrderValidator orderValidator
++            OrderValidator orderValidator,
++            SerializableTxExecutor txExecutor
+     ) {
+         this.clinicRepository = clinicRepository;
+         this.lotRepository = lotRepository;
+         this.orderRepository = orderRepository;
+         this.quotaService = quotaService;
+         this.orderValidator = orderValidator;
++        this.txExecutor = txExecutor;
+     }
+ 
+     public List<OrderResponse> listOrders(Long clinicId, String status, int limit) {
+@@ -51,8 +55,7 @@ public class OrderService {
+         Map<Long, List<OrderLineRecord>> lineMap = orderRepository.findLinesByOrderIds(ids);
+         List<OrderResponse> results = new ArrayList<>(records.size());
+         for (OrderRecord rec : records) {
+-            List<OrderLineRecord> lines = lineMap.getOrDefault(rec.id(), List.of());
+-            results.add(toResponse(rec, lines));
++            results.add(toResponse(rec, lineMap.getOrDefault(rec.id(), List.of())));
+         }
+         return results;
+     }
+@@ -65,74 +68,99 @@ public class OrderService {
+         return toResponse(rec, lines);
+     }
+ 
+-    @Transactional
+     public OrderResponse createOrder(CreateOrderRequest request) {
+         orderValidator.validateCreateOrder(request);
++        return txExecutor.execute(() -> createOrderSerializable(request));
++    }
+ 
++    private OrderResponse createOrderSerializable(CreateOrderRequest request) {
+         Clinic clinic = clinicRepository.findById(request.clinicId())
+                 .orElseThrow(() -> new ResourceNotFoundException("Clinic not found: " + request.clinicId()));
+ 
+-        List<SkuLot> resolvedLots = new ArrayList<>(request.items().size());
++        List<String> distinctCodes = request.items().stream()
++                .map(it -> it.lotCode().trim())
++                .distinct()
++                .toList();
++        List<SkuLot> foundLots = lotRepository.findByLotCodes(distinctCodes);
++        Map<String, SkuLot> lotsByCode = new LinkedHashMap<>();
++        for (SkuLot lot : foundLots) {
++            lotsByCode.put(lot.lotCode(), lot);
++        }
++        for (String code : distinctCodes) {
++            if (!lotsByCode.containsKey(code)) {
++                throw new ResourceNotFoundException("Lot not found: " + code);
++            }
++        }
++
+         Map<String, Integer> controlledTotals = new LinkedHashMap<>();
+         for (CreateOrderRequest.OrderLineRequest item : request.items()) {
+-            String code = item.lotCode().trim();
+-            SkuLot lot = lotRepository.findByLotCode(code)
+-                    .orElseThrow(() -> new ResourceNotFoundException("Lot not found: " + code));
+-            if (lot.availableQty() < item.quantity()) {
+-                throw new ConflictException(
+-                        "INSUFFICIENT_INVENTORY",
+-                        "Insufficient inventory for lot " + lot.lotCode()
+-                                + ": requested " + item.quantity() + ", available " + lot.availableQty()
+-                );
++            SkuLot lot = lotsByCode.get(item.lotCode().trim());
++            if (lot.recalled()) {
++                throw new LotRecalledException(lot.lotCode(), lot.recallReason());
+             }
+             if (lot.isControlled()) {
+                 controlledTotals.merge(lot.scheduleClass(), item.quantity(), Integer::sum);
+             }
+-            resolvedLots.add(lot);
+         }
+ 
+-        quotaService.validateControlledQuotas(clinic, controlledTotals);
++        quotaService.validateControlledQuotasSerializable(clinic, controlledTotals);
+ 
++        OrderAllocationPlan plan = SplitAllocationPlanner.plan(request.items(), lotsByCode);
+         long orderId = orderRepository.nextOrderId();
+         String orderNumber = String.format("ORD-418832-%04d", orderId);
+         Instant placedAt = Instant.now();
+ 
+-        BigDecimal totalAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+-        List<OrderLineResponse> responseLines = new ArrayList<>(request.items().size());
+-        for (int i = 0; i < request.items().size(); i++) {
+-            CreateOrderRequest.OrderLineRequest item = request.items().get(i);
+-            SkuLot lot = resolvedLots.get(i);
+-            BigDecimal lineTotal = OrderValidator.lineTotal(lot.unitPrice(), item.quantity());
+-            totalAmount = totalAmount.add(lineTotal);
+-        }
+-
+         orderRepository.insertOrder(
+                 orderId,
+                 orderNumber,
+                 clinic.id(),
+-                "CONFIRMED",
+-                totalAmount,
++                plan.orderStatus(),
++                plan.totalAmount(),
+                 request.notes(),
+                 placedAt
+         );
+ 
+-        for (int i = 0; i < request.items().size(); i++) {
+-            CreateOrderRequest.OrderLineRequest item = request.items().get(i);
+-            SkuLot lot = resolvedLots.get(i);
+-            int qty = item.quantity();
+-            BigDecimal lineTotal = OrderValidator.lineTotal(lot.unitPrice(), qty);
+-            lotRepository.updateAvailableQty(lot.id(), lot.availableQty() - qty);
+-            long lineId = orderRepository.insertOrderLine(orderId, lot.id(), qty, lot.unitPrice(), lineTotal);
+-            responseLines.add(new OrderLineResponse(
+-                    lineId,
+-                    lot.lotCode(),
+-                    lot.skuCode(),
+-                    lot.drugName(),
+-                    lot.scheduleClass(),
+-                    qty,
+-                    lot.unitPrice().setScale(2, RoundingMode.HALF_UP),
+-                    lineTotal
+-            ));
++        for (Map.Entry<Long, Integer> inv : plan.remainingInventoryByLotId().entrySet()) {
++            lotRepository.updateAvailableQty(inv.getKey(), inv.getValue());
++        }
++
++        List<OrderLineResponse> responseLines = new ArrayList<>();
++        boolean isPartialOrder = !"CONFIRMED".equals(plan.orderStatus());
++        for (LineAllocation alloc : plan.allocations()) {
++            SkuLot lot = alloc.lot();
++            Long readyLineId = null;
++            if (alloc.readyQty() > 0) {
++                String readyStatus = isPartialOrder ? "READY_TO_SHIP" : "CONFIRMED";
++                readyLineId = orderRepository.insertOrderLine(
++                        orderId,
++                        lot.id(),
++                        alloc.readyQty(),
++                        lot.unitPrice(),
++                        alloc.readyTotal(),
++                        readyStatus,
++                        null
++                );
++                responseLines.add(toLineResponse(readyLineId, lot, alloc.readyQty(), alloc.readyTotal(), readyStatus, null));
++            }
++            if (alloc.backorderQty() > 0) {
++                long backLineId = orderRepository.insertOrderLine(
++                        orderId,
++                        lot.id(),
++                        alloc.backorderQty(),
++                        lot.unitPrice(),
++                        alloc.backorderTotal(),
++                        "BACKORDERED",
++                        readyLineId
++                );
++                responseLines.add(toLineResponse(
++                        backLineId,
++                        lot,
++                        alloc.backorderQty(),
++                        alloc.backorderTotal(),
++                        "BACKORDERED",
++                        readyLineId
++                ));
++            }
+         }
+ 
+         return new OrderResponse(
+@@ -140,14 +168,36 @@ public class OrderService {
+                 orderNumber,
+                 clinic.id(),
+                 clinic.clinicCode(),
+-                "CONFIRMED",
+-                totalAmount,
++                plan.orderStatus(),
++                plan.totalAmount(),
+                 request.notes(),
+                 placedAt,
+                 responseLines
+         );
+     }
+ 
++    private static OrderLineResponse toLineResponse(
++            long id,
++            SkuLot lot,
++            int qty,
++            BigDecimal lineTotal,
++            String lineStatus,
++            Long parentLineId
++    ) {
++        return new OrderLineResponse(
++                id,
++                lot.lotCode(),
++                lot.skuCode(),
++                lot.drugName(),
++                lot.scheduleClass(),
++                qty,
++                lot.unitPrice().setScale(2, RoundingMode.HALF_UP),
++                lineTotal.setScale(2, RoundingMode.HALF_UP),
++                lineStatus,
++                parentLineId
++        );
++    }
++
+     private static OrderResponse toResponse(OrderRecord rec, List<OrderLineRecord> lines) {
+         List<OrderLineResponse> items = lines.stream()
+                 .map(line -> new OrderLineResponse(
+@@ -158,7 +208,9 @@ public class OrderService {
+                         line.scheduleClass(),
+                         line.quantity(),
+                         line.unitPrice().setScale(2, RoundingMode.HALF_UP),
+-                        line.lineTotal().setScale(2, RoundingMode.HALF_UP)
++                        line.lineTotal().setScale(2, RoundingMode.HALF_UP),
++                        line.lineStatus(),
++                        line.parentLineId()
+                 ))
+                 .toList();
+         return new OrderResponse(
+diff --git a/workspace/backend/src/main/java/pharma/service/QuotaService.java b/workspace/backend/src/main/java/pharma/service/QuotaService.java
+index b640752..e2bb92f 100644
+--- a/workspace/backend/src/main/java/pharma/service/QuotaService.java
++++ b/workspace/backend/src/main/java/pharma/service/QuotaService.java
+@@ -1,17 +1,70 @@
+ package pharma.service;
+ 
++import java.util.ArrayList;
++import java.util.List;
+ import java.util.Map;
+ import org.springframework.stereotype.Service;
++import pharma.dto.QuotaSummaryDto;
+ import pharma.model.Clinic;
++import pharma.repository.ClinicRepository;
++import pharma.repository.WindowQuotaRecallRepository;
++import pharma.service.ApiExceptions.QuotaExceededException;
++import pharma.service.ApiExceptions.ResourceNotFoundException;
+ 
+-/**
+- * V1 baseline stub for controlled-substance quota checks.
+- * Requirement change evolves this service to enforce DB-locked rolling 30-day clinic caps.
+- */
+ @Service
+ public class QuotaService {
+ 
+-    public void validateControlledQuotas(Clinic clinic, Map<String, Integer> controlledQuantities) {
+-        // V1 baseline does not enforce rolling 30-day controlled-substance quotas.
++    private static final List<String> CONTROLLED_SCHEDULES = List.of("CII", "CIII", "CIV");
++    private static final int WINDOW_DAYS = 30;
++
++    private final ClinicRepository clinicRepository;
++    private final WindowQuotaRecallRepository windowRepository;
++
++    public QuotaService(ClinicRepository clinicRepository, WindowQuotaRecallRepository windowRepository) {
++        this.clinicRepository = clinicRepository;
++        this.windowRepository = windowRepository;
++    }
++
++    public void validateControlledQuotasSerializable(Clinic clinic, Map<String, Integer> controlledQuantities) {
++        if (controlledQuantities.isEmpty()) {
++            return;
++        }
++        Map<String, Integer> usageBySchedule = windowRepository.rolling30dUsageByScheduleWindow(clinic.id());
++        for (Map.Entry<String, Integer> entry : controlledQuantities.entrySet()) {
++            String scheduleClass = entry.getKey();
++            int requested = entry.getValue();
++            if (requested <= 0) {
++                continue;
++            }
++            int limit = clinic.quotaLimitFor(scheduleClass);
++            int used = usageBySchedule.getOrDefault(scheduleClass, 0);
++            int remaining = Math.max(0, limit - used);
++            if (used + requested > limit) {
++                throw new QuotaExceededException(
++                        clinic.id(),
++                        clinic.clinicCode(),
++                        scheduleClass,
++                        limit,
++                        used,
++                        remaining,
++                        requested
++                );
++            }
++        }
++    }
++
++    public List<QuotaSummaryDto> getClinicQuotas(long clinicId) {
++        Clinic clinic = clinicRepository.findById(clinicId)
++                .orElseThrow(() -> new ResourceNotFoundException("Clinic not found: " + clinicId));
++        Map<String, Integer> usageBySchedule = windowRepository.rolling30dUsageByScheduleWindow(clinic.id());
++        List<QuotaSummaryDto> summaries = new ArrayList<>(CONTROLLED_SCHEDULES.size());
++        for (String sched : CONTROLLED_SCHEDULES) {
++            int limit = clinic.quotaLimitFor(sched);
++            int used = usageBySchedule.getOrDefault(sched, 0);
++            int remaining = Math.max(0, limit - used);
++            boolean nearLimit = limit > 0 && (used * 100 >= limit * 75);
++            summaries.add(new QuotaSummaryDto(sched, limit, used, remaining, WINDOW_DAYS, nearLimit));
++        }
++        return summaries;
+     }
+ }
+diff --git a/workspace/backend/src/main/java/pharma/service/RecallService.java b/workspace/backend/src/main/java/pharma/service/RecallService.java
+new file mode 100644
+index 0000000..cfa84c6
+--- /dev/null
++++ b/workspace/backend/src/main/java/pharma/service/RecallService.java
+@@ -0,0 +1,116 @@
++package pharma.service;
++
++import java.time.Instant;
++import java.util.ArrayList;
++import java.util.List;
++import org.springframework.stereotype.Service;
++import pharma.dto.RecallRequest;
++import pharma.dto.RecallResponse;
++import pharma.model.SkuLot;
++import pharma.repository.LotRepository;
++import pharma.repository.WindowQuotaRecallRepository;
++import pharma.service.ApiExceptions.ResourceNotFoundException;
++import pharma.service.ApiExceptions.ValidationException;
++
++@Service
++public class RecallService {
++
++    private final LotRepository lotRepository;
++    private final WindowQuotaRecallRepository windowRepository;
++    private final SerializableTxExecutor txExecutor;
++
++    public RecallService(
++            LotRepository lotRepository,
++            WindowQuotaRecallRepository windowRepository,
++            SerializableTxExecutor txExecutor
++    ) {
++        this.lotRepository = lotRepository;
++        this.windowRepository = windowRepository;
++        this.txExecutor = txExecutor;
++    }
++
++    public RecallResponse recallLot(String lotCode, RecallRequest request) {
++        if (lotCode == null || lotCode.isBlank()) {
++            throw new ValidationException("Lot code must not be blank", List.of("lotCode is required"));
++        }
++        if (request == null || request.reason() == null || request.reason().isBlank()) {
++            throw new ValidationException(
++                    "Recall reason is required",
++                    List.of("reason must be a non-blank string")
++            );
++        }
++
++        String normalizedCode = lotCode.trim();
++        String reason = request.reason().trim();
++        String actor = (request.initiatedBy() == null || request.initiatedBy().isBlank())
++                ? "qa_system"
++                : request.initiatedBy().trim();
++
++        return txExecutor.execute(() -> {
++            SkuLot lot = lotRepository.findByLotCode(normalizedCode)
++                    .orElseThrow(() -> new ResourceNotFoundException("Lot not found: " + normalizedCode));
++
++            int shippedCount = windowRepository.countShippedOrdersForLot(lot.id());
++            if (lot.recalled()) {
++                List<Long> existingHeld = windowRepository.findHeldOrderIdsForLot(lot.id());
++                return new RecallResponse(
++                        lot.lotCode(),
++                        lot.skuCode(),
++                        lot.drugName(),
++                        true,
++                        lot.recallReason(),
++                        lot.recalledAt(),
++                        existingHeld.size(),
++                        existingHeld,
++                        shippedCount
++                );
++            }
++
++            Instant now = Instant.now();
++            lotRepository.markRecalled(lot.id(), reason, now);
++            List<Long> heldIds = windowRepository.holdUnshippedOrdersForLotCte(lot.id());
++            lotRepository.insertRecallAudit(
++                    lot.id(),
++                    lot.lotCode(),
++                    reason,
++                    actor,
++                    heldIds.size(),
++                    shippedCount,
++                    now
++            );
++
++            return new RecallResponse(
++                    lot.lotCode(),
++                    lot.skuCode(),
++                    lot.drugName(),
++                    true,
++                    reason,
++                    now,
++                    heldIds.size(),
++                    heldIds,
++                    shippedCount
++            );
++        });
++    }
++
++    public List<RecallResponse> listActiveRecalls() {
++        List<SkuLot> recalledLots = lotRepository.findRecalledLots();
++        List<RecallResponse> responses = new ArrayList<>(recalledLots.size());
++        for (SkuLot lot : recalledLots) {
++            List<Long> heldIds = windowRepository.findHeldOrderIdsForLot(lot.id());
++            int shippedCount = windowRepository.countShippedOrdersForLot(lot.id());
++            responses.add(new RecallResponse(
++                    lot.lotCode(),
++                    lot.skuCode(),
++                    lot.drugName(),
++                    true,
++                    lot.recallReason(),
++                    lot.recalledAt(),
++                    heldIds.size(),
++                    heldIds,
++                    shippedCount
++            ));
++        }
++        return responses;
++    }
++}
+diff --git a/workspace/backend/src/main/java/pharma/service/SerializableTxExecutor.java b/workspace/backend/src/main/java/pharma/service/SerializableTxExecutor.java
+new file mode 100644
+index 0000000..02d4479
+--- /dev/null
++++ b/workspace/backend/src/main/java/pharma/service/SerializableTxExecutor.java
+@@ -0,0 +1,66 @@
++package pharma.service;
++
++import java.sql.SQLException;
++import java.util.concurrent.ThreadLocalRandom;
++import java.util.function.Supplier;
++import org.springframework.stereotype.Component;
++import org.springframework.transaction.PlatformTransactionManager;
++import org.springframework.transaction.TransactionDefinition;
++import org.springframework.transaction.support.TransactionTemplate;
++
++/**
++ * Executes write workflows under PostgreSQL SERIALIZABLE isolation with bounded retry
++ * on SQLSTATE 40001 (serialization_failure) and 40P01 (deadlock_detected).
++ */
++@Component
++public class SerializableTxExecutor {
++
++    private static final int MAX_ATTEMPTS = 30;
++    private final TransactionTemplate serializableTx;
++
++    public SerializableTxExecutor(PlatformTransactionManager txManager) {
++        this.serializableTx = new TransactionTemplate(txManager);
++        this.serializableTx.setIsolationLevel(TransactionDefinition.ISOLATION_SERIALIZABLE);
++        this.serializableTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
++    }
++
++    public <T> T execute(Supplier<T> work) {
++        RuntimeException lastConflict = null;
++        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
++            try {
++                return serializableTx.execute(status -> work.get());
++            } catch (RuntimeException ex) {
++                if (!isRetryableSqlConflict(ex) || attempt == MAX_ATTEMPTS) {
++                    throw ex;
++                }
++                lastConflict = ex;
++                sleepBackoff(attempt);
++            }
++        }
++        throw lastConflict != null ? lastConflict : new IllegalStateException("Serializable retry exhausted");
++    }
++
++    private static boolean isRetryableSqlConflict(Throwable ex) {
++        Throwable cur = ex;
++        while (cur != null) {
++            if (cur instanceof SQLException sqlEx) {
++                String state = sqlEx.getSQLState();
++                if ("40001".equals(state) || "40P01".equals(state)) {
++                    return true;
++                }
++            }
++            cur = cur.getCause();
++        }
++        return false;
++    }
++
++    private static void sleepBackoff(int attempt) {
++        long baseMs = Math.min(45L, 8L + (attempt * 3L));
++        long jitterMs = ThreadLocalRandom.current().nextLong(4L, 18L);
++        try {
++            Thread.sleep(baseMs + jitterMs);
++        } catch (InterruptedException ie) {
++            Thread.currentThread().interrupt();
++        }
++    }
++}
+diff --git a/workspace/backend/src/main/java/pharma/service/SplitAllocationPlanner.java b/workspace/backend/src/main/java/pharma/service/SplitAllocationPlanner.java
+new file mode 100644
+index 0000000..04f66fc
+--- /dev/null
++++ b/workspace/backend/src/main/java/pharma/service/SplitAllocationPlanner.java
+@@ -0,0 +1,86 @@
++package pharma.service;
++
++import java.math.BigDecimal;
++import java.math.RoundingMode;
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import pharma.dto.CreateOrderRequest;
++import pharma.model.SkuLot;
++
++public final class SplitAllocationPlanner {
++
++    private SplitAllocationPlanner() {
++    }
++
++    public record LineAllocation(
++            SkuLot lot,
++            int readyQty,
++            int backorderQty,
++            BigDecimal readyTotal,
++            BigDecimal backorderTotal
++    ) {
++    }
++
++    public record OrderAllocationPlan(
++            List<LineAllocation> allocations,
++            Map<Long, Integer> remainingInventoryByLotId,
++            BigDecimal totalAmount,
++            String orderStatus
++    ) {
++    }
++
++    public static OrderAllocationPlan plan(
++            List<CreateOrderRequest.OrderLineRequest> items,
++            Map<String, SkuLot> lotsByCode
++    ) {
++        Map<Long, Integer> stockCursor = new LinkedHashMap<>();
++        for (SkuLot lot : lotsByCode.values()) {
++            stockCursor.put(lot.id(), lot.availableQty());
++        }
++
++        List<LineAllocation> allocations = new ArrayList<>(items.size());
++        BigDecimal totalAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
++        boolean hasReady = false;
++        boolean hasBackorder = false;
++
++        for (CreateOrderRequest.OrderLineRequest item : items) {
++            SkuLot lot = lotsByCode.get(item.lotCode().trim());
++            int requested = item.quantity();
++            int avail = stockCursor.get(lot.id());
++            int readyQty = Math.min(avail, requested);
++            int backorderQty = requested - readyQty;
++            stockCursor.put(lot.id(), avail - readyQty);
++
++            BigDecimal readyTotal = readyQty > 0
++                    ? OrderValidator.lineTotal(lot.unitPrice(), readyQty)
++                    : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
++            BigDecimal backorderTotal = backorderQty > 0
++                    ? OrderValidator.lineTotal(lot.unitPrice(), backorderQty)
++                    : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
++
++            if (readyQty > 0) {
++                hasReady = true;
++                totalAmount = totalAmount.add(readyTotal);
++            }
++            if (backorderQty > 0) {
++                hasBackorder = true;
++                totalAmount = totalAmount.add(backorderTotal);
++            }
++
++            allocations.add(new LineAllocation(lot, readyQty, backorderQty, readyTotal, backorderTotal));
++        }
++
++        String orderStatus;
++        if (!hasBackorder) {
++            orderStatus = "CONFIRMED";
++        } else if (hasReady) {
++            orderStatus = "PARTIAL_BACKORDER";
++        } else {
++            orderStatus = "BACKORDERED";
++        }
++
++        return new OrderAllocationPlan(allocations, stockCursor, totalAmount, orderStatus);
++    }
++}
+diff --git a/workspace/backend/src/main/resources/db/migration/V2__serializable_quota_backorders.sql b/workspace/backend/src/main/resources/db/migration/V2__serializable_quota_backorders.sql
+new file mode 100644
+index 0000000..2bb62c7
+--- /dev/null
++++ b/workspace/backend/src/main/resources/db/migration/V2__serializable_quota_backorders.sql
+@@ -0,0 +1,24 @@
++-- Alt implementation V2 migration: SERIALIZABLE SSI partial index + recall_audit_log + split lines
++
++ALTER TABLE sku_lots
++    ADD COLUMN recalled BOOLEAN NOT NULL DEFAULT FALSE,
++    ADD COLUMN recall_reason VARCHAR(255),
++    ADD COLUMN recalled_at TIMESTAMPTZ;
++
++ALTER TABLE order_lines
++    ADD COLUMN line_status VARCHAR(32) NOT NULL DEFAULT 'CONFIRMED',
++    ADD COLUMN parent_line_id BIGINT REFERENCES order_lines(id);
++
++CREATE TABLE recall_audit_log (
++    id BIGSERIAL PRIMARY KEY,
++    lot_id BIGINT NOT NULL REFERENCES sku_lots(id),
++    lot_code VARCHAR(40) NOT NULL,
++    reason VARCHAR(255) NOT NULL,
++    actor VARCHAR(80) NOT NULL,
++    orders_held INT NOT NULL,
++    orders_shipped INT NOT NULL,
++    recorded_at TIMESTAMPTZ NOT NULL
++);
++
++CREATE INDEX idx_orders_active_30d ON orders(clinic_id, placed_at DESC) WHERE status <> 'CANCELLED';
++CREATE INDEX idx_order_lines_lot_lookup ON order_lines(lot_id, order_id);
+diff --git a/workspace/backend/src/test/java/pharma/SplitAllocationPlannerTest.java b/workspace/backend/src/test/java/pharma/SplitAllocationPlannerTest.java
+new file mode 100644
+index 0000000..213495c
+--- /dev/null
++++ b/workspace/backend/src/test/java/pharma/SplitAllocationPlannerTest.java
+@@ -0,0 +1,46 @@
++package pharma;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++
++import java.math.BigDecimal;
++import java.time.Instant;
++import java.time.LocalDate;
++import java.util.List;
++import java.util.Map;
++import org.junit.jupiter.api.Test;
++import pharma.dto.CreateOrderRequest.OrderLineRequest;
++import pharma.model.SkuLot;
++import pharma.service.SplitAllocationPlanner;
++import pharma.service.SplitAllocationPlanner.OrderAllocationPlan;
++
++class SplitAllocationPlannerTest {
++
++    @Test
++    void splitsPartialStockWithExactNumericParity() {
++        SkuLot lot = new SkuLot(
++                3L,
++                "LOT-418832-003",
++                "SKU-OTC-03",
++                "Cetirizine 10mg Carton",
++                "OTC",
++                7,
++                new BigDecimal("19.99"),
++                LocalDate.of(2028, 5, 20),
++                Instant.parse("2026-01-15T10:02:00Z"),
++                false,
++                null,
++                null
++        );
++        OrderAllocationPlan plan = SplitAllocationPlanner.plan(
++                List.of(new OrderLineRequest("LOT-418832-003", 12)),
++                Map.of("LOT-418832-003", lot)
++        );
++        assertEquals("PARTIAL_BACKORDER", plan.orderStatus());
++        assertEquals(new BigDecimal("239.88"), plan.totalAmount());
++        assertEquals(0, plan.remainingInventoryByLotId().get(3L));
++        assertEquals(7, plan.allocations().get(0).readyQty());
++        assertEquals(5, plan.allocations().get(0).backorderQty());
++        assertEquals(new BigDecimal("139.93"), plan.allocations().get(0).readyTotal());
++        assertEquals(new BigDecimal("99.95"), plan.allocations().get(0).backorderTotal());
++    }
++}
+diff --git a/workspace/frontend/src/CheckoutView.vue b/workspace/frontend/src/CheckoutView.vue
+index b60cd90..014bc7c 100644
+--- a/workspace/frontend/src/CheckoutView.vue
++++ b/workspace/frontend/src/CheckoutView.vue
+@@ -1,81 +1,86 @@
+ <script setup lang="ts">
+-import { computed, onMounted, ref } from 'vue';
+-import { ApiError, createOrder, fetchClinics, fetchLots, fetchOrders } from './api/pharmaApi';
++import { computed, onMounted, ref, watch } from 'vue';
+ import OrderTable from './components/OrderTable.vue';
+-import type { Clinic, OrderResponse, SkuLot } from './types/pharma';
++import QuotaPanel from './components/QuotaPanel.vue';
++import RecallPanel from './components/RecallPanel.vue';
++import SplitBackorderModal from './components/SplitBackorderModal.vue';
++import { useSplitPreview } from './composables/useSplitPreview';
++import { usePharmaStore } from './stores/pharmaStore';
+ 
+-const clinics = ref<Clinic[]>([]);
+-const lots = ref<SkuLot[]>([]);
+-const orders = ref<OrderResponse[]>([]);
+-
+-const selectedClinicId = ref<number>(1);
++const store = usePharmaStore();
+ const selectedLotCode = ref<string>('');
+ const quantity = ref<number>(5);
+ const notes = ref<string>('Standard wholesale order');
+-const submitting = ref<boolean>(false);
+-const errorMsg = ref<string>('');
+-const successMsg = ref<string>('');
+-
+-const selectedLot = computed(() => lots.value.find((l) => l.lotCode === selectedLotCode.value) ?? null);
+-
+-async function loadData() {
+-  const [clinicRows, lotRows, orderRows] = await Promise.all([
+-    fetchClinics(),
+-    fetchLots(),
+-    fetchOrders(40),
+-  ]);
+-  clinics.value = clinicRows;
+-  lots.value = lotRows;
+-  orders.value = orderRows;
+-  if (!selectedLotCode.value && lotRows.length > 0) {
+-    selectedLotCode.value = lotRows[0].lotCode;
+-  }
+-}
++const showSplitModal = ref<boolean>(false);
++
++const selectedLot = computed(() => store.lots.find((l) => l.lotCode === selectedLotCode.value) ?? null);
++const { needsSplitModal, estimatedTotal } = useSplitPreview(selectedLot, quantity);
+ 
+-async function submitOrder() {
+-  errorMsg.value = '';
+-  successMsg.value = '';
+-  submitting.value = true;
+-  try {
+-    const created = await createOrder({
+-      clinicId: selectedClinicId.value,
+-      notes: notes.value,
+-      items: [{ lotCode: selectedLotCode.value, quantity: Number(quantity.value) }],
+-    });
+-    successMsg.value = `Order ${created.orderNumber} created (${created.status}) totaling $${Number(created.totalAmount).toFixed(2)}.`;
+-    await loadData();
+-  } catch (err) {
+-    if (err instanceof ApiError) {
+-      errorMsg.value = err.message;
+-    } else {
+-      errorMsg.value = 'Unexpected checkout error';
++watch(
++  () => store.selectedClinicId,
++  async (newId) => {
++    if (newId) {
++      await store.loadQuotas(newId);
+     }
+-  } finally {
+-    submitting.value = false;
++  },
++);
++
++function handleOrderSubmit() {
++  if (needsSplitModal.value) {
++    showSplitModal.value = true;
++    return;
+   }
++  void executeOrderSubmit();
++}
++
++async function executeOrderSubmit() {
++  await store.submitWholesaleOrder(selectedLotCode.value, Number(quantity.value), notes.value);
++  showSplitModal.value = false;
+ }
+ 
+-onMounted(loadData);
++onMounted(async () => {
++  await store.refreshAll();
++  if (!selectedLotCode.value && store.lots.length > 0) {
++    selectedLotCode.value = store.lots[0].lotCode;
++  }
++});
+ </script>
+ 
+ <template>
+   <div>
++    <div v-if="store.recalls.length > 0" style="margin-bottom: 12px">
++      <div class="banner banner-danger" data-testid="recall-banner">
++        <strong>Active Lot-Recall Quarantine Alert ({{ store.recalls.length }})</strong>
++        <ul style="margin: 6px 0 0; padding-left: 18px">
++          <li v-for="r in store.recalls" :key="r.lotCode">
++            <strong>{{ r.lotCode }}</strong> ({{ r.drugName }}): {{ r.recallReason }}
++            [Held orders: {{ r.heldOrderCount }}]
++          </li>
++        </ul>
++      </div>
++    </div>
++
+     <div class="grid-2">
+       <section class="card" data-testid="checkout-card">
+-        <h2>Place Wholesale Order (V1 OTC Baseline)</h2>
++        <h2>Place Wholesale Order</h2>
++
++        <QuotaPanel :quotas="store.quotas" :selected-lot="selectedLot" :requested-qty="Number(quantity || 0)" />
+ 
+-        <div v-if="errorMsg" class="banner banner-danger" data-testid="checkout-error">
+-          {{ errorMsg }}
++        <div v-if="selectedLot?.recalled" class="banner banner-danger" data-testid="recalled-lot-alert">
++          Lot {{ selectedLot.lotCode }} is recalled and blocked from ordering: {{ selectedLot.recallReason }}
+         </div>
+-        <div v-if="successMsg" class="banner banner-ok" data-testid="checkout-success">
+-          {{ successMsg }}
++        <div v-if="store.errorMsg" class="banner banner-danger" data-testid="checkout-error">
++          {{ store.errorMsg }}
++        </div>
++        <div v-if="store.successMsg" class="banner banner-ok" data-testid="checkout-success">
++          {{ store.successMsg }}
+         </div>
+ 
+-        <form @submit.prevent="submitOrder">
++        <form @submit.prevent="handleOrderSubmit">
+           <div class="field">
+             <label for="clinic-select">Clinic</label>
+-            <select id="clinic-select" v-model.number="selectedClinicId" data-testid="clinic-select">
+-              <option v-for="c in clinics" :key="c.id" :value="c.id">
++            <select id="clinic-select" v-model.number="store.selectedClinicId" data-testid="clinic-select">
++              <option v-for="c in store.clinics" :key="c.id" :value="c.id">
+                 {{ c.clinicCode }} - {{ c.name }} ({{ c.licenseTier }})
+               </option>
+             </select>
+@@ -84,8 +89,8 @@ onMounted(loadData);
+           <div class="field">
+             <label for="lot-select">SKU Lot</label>
+             <select id="lot-select" v-model="selectedLotCode" data-testid="lot-select">
+-              <option v-for="l in lots" :key="l.lotCode" :value="l.lotCode">
+-                {{ l.lotCode }} | {{ l.drugName }} [{{ l.scheduleClass }}] (Avail: {{ l.availableQty }}, ${{ Number(l.unitPrice).toFixed(2) }})
++              <option v-for="l in store.lots" :key="l.lotCode" :value="l.lotCode">
++                {{ l.lotCode }} | {{ l.drugName }} [{{ l.scheduleClass }}] (Avail: {{ l.availableQty }}, ${{ Number(l.unitPrice).toFixed(2) }}){{ l.recalled ? ' [RECALLED]' : '' }}
+               </option>
+             </select>
+           </div>
+@@ -107,16 +112,31 @@ onMounted(loadData);
+           </div>
+ 
+           <p v-if="selectedLot" style="font-size: 0.86rem; color: var(--muted)">
+-            Estimated total: ${{ (Number(selectedLot.unitPrice) * Number(quantity || 0)).toFixed(2) }}
++            Estimated total: ${{ estimatedTotal }}
+           </p>
+ 
+-          <button type="submit" class="btn btn-primary" :disabled="submitting" data-testid="submit-order-btn">
+-            {{ submitting ? 'Submitting...' : 'Submit Order' }}
++          <button type="submit" class="btn btn-primary" :disabled="store.submitting" data-testid="submit-order-btn">
++            {{ store.submitting ? 'Submitting...' : 'Submit Order' }}
+           </button>
+         </form>
+       </section>
++
++      <RecallPanel
++        :lots="store.lots"
++        :busy="store.recallBusy"
++        @trigger="(p) => store.quarantineLot(p.lotCode, p.reason)"
++      />
+     </div>
+ 
+-    <OrderTable :orders="orders" />
++    <SplitBackorderModal
++      :visible="showSplitModal"
++      :lot="selectedLot"
++      :requested-qty="Number(quantity || 0)"
++      :submitting="store.submitting"
++      @cancel="showSplitModal = false"
++      @confirm="executeOrderSubmit"
++    />
++
++    <OrderTable :orders="store.orders" />
+   </div>
+ </template>
+diff --git a/workspace/frontend/src/api/pharmaApi.ts b/workspace/frontend/src/api/pharmaApi.ts
+index 4b2bb1e..ac6eaec 100644
+--- a/workspace/frontend/src/api/pharmaApi.ts
++++ b/workspace/frontend/src/api/pharmaApi.ts
+@@ -1,4 +1,11 @@
+-import type { Clinic, CreateOrderPayload, OrderResponse, SkuLot } from '../types/pharma';
++import type {
++  Clinic,
++  CreateOrderPayload,
++  OrderResponse,
++  QuotaSummary,
++  RecallInfo,
++  SkuLot,
++} from '../types/pharma';
+ 
+ export class ApiError extends Error {
+   status: number;
+@@ -41,6 +48,25 @@ export function fetchOrders(limit = 40): Promise<OrderResponse[]> {
+   return requestJson<OrderResponse[]>(`/api/orders?limit=${limit}`);
+ }
+ 
++export function fetchClinicQuotas(clinicId: number): Promise<QuotaSummary[]> {
++  return requestJson<QuotaSummary[]>(`/api/clinics/${clinicId}/quotas`);
++}
++
++export function fetchRecalls(): Promise<RecallInfo[]> {
++  return requestJson<RecallInfo[]>('/api/recalls');
++}
++
++export function triggerLotRecall(
++  lotCode: string,
++  reason: string,
++  initiatedBy = 'qa_portal',
++): Promise<RecallInfo> {
++  return requestJson<RecallInfo>(`/api/lots/${encodeURIComponent(lotCode)}/recall`, {
++    method: 'POST',
++    body: JSON.stringify({ reason, initiatedBy }),
++  });
++}
++
+ export function createOrder(payload: CreateOrderPayload): Promise<OrderResponse> {
+   return requestJson<OrderResponse>('/api/orders/', {
+     method: 'POST',
+diff --git a/workspace/frontend/src/components/QuotaPanel.vue b/workspace/frontend/src/components/QuotaPanel.vue
+new file mode 100644
+index 0000000..a2ccfd0
+--- /dev/null
++++ b/workspace/frontend/src/components/QuotaPanel.vue
+@@ -0,0 +1,58 @@
++<script setup lang="ts">
++import { computed } from 'vue';
++import type { QuotaSummary, SkuLot } from '../types/pharma';
++
++const props = defineProps<{
++  quotas: QuotaSummary[];
++  selectedLot: SkuLot | null;
++  requestedQty: number;
++}>();
++
++const activeControlledQuota = computed(() => {
++  if (!props.selectedLot || props.selectedLot.scheduleClass === 'OTC') {
++    return null;
++  }
++  return props.quotas.find((q) => q.scheduleClass === props.selectedLot?.scheduleClass) ?? null;
++});
++
++const exceedsQuota = computed(() => {
++  if (!activeControlledQuota.value) return false;
++  return Number(props.requestedQty || 0) > activeControlledQuota.value.remaining_quota;
++});
++
++const showWarning = computed(() => {
++  if (!activeControlledQuota.value) return false;
++  return exceedsQuota.value || activeControlledQuota.value.nearLimit;
++});
++</script>
++
++<template>
++  <div data-testid="quota-panel" style="margin-bottom: 14px">
++    <h3 style="margin: 0 0 6px; font-size: 0.92rem; color: var(--muted)">
++      Rolling 30-Day Controlled-Substance Quotas
++    </h3>
++    <div class="quota-grid">
++      <div v-for="q in quotas" :key="q.scheduleClass" class="quota-tile">
++        <strong>{{ q.scheduleClass }}</strong>
++        <div style="font-size: 0.84rem; margin-top: 4px">
++          Used: {{ q.used30d }} / {{ q.quotaLimit }}
++        </div>
++        <div style="font-size: 0.84rem; font-weight: 700">
++          Remaining: {{ q.remaining_quota }}
++        </div>
++      </div>
++    </div>
++
++    <div
++      v-if="showWarning && activeControlledQuota"
++      class="banner banner-warn"
++      style="margin-top: 10px"
++      data-testid="quota-warning"
++    >
++      <strong v-if="exceedsQuota">Quota limit exceeded for {{ activeControlledQuota.scheduleClass }}:</strong>
++      <strong v-else>Approaching 30-day {{ activeControlledQuota.scheduleClass }} quota cap:</strong>
++      Remaining 30-day quota is {{ activeControlledQuota.remaining_quota }} units
++      (used {{ activeControlledQuota.used30d }} of {{ activeControlledQuota.quotaLimit }}).
++    </div>
++  </div>
++</template>
+diff --git a/workspace/frontend/src/components/RecallPanel.vue b/workspace/frontend/src/components/RecallPanel.vue
+new file mode 100644
+index 0000000..95ab1c3
+--- /dev/null
++++ b/workspace/frontend/src/components/RecallPanel.vue
+@@ -0,0 +1,74 @@
++<script setup lang="ts">
++import { ref, watch } from 'vue';
++import type { SkuLot } from '../types/pharma';
++
++const props = defineProps<{
++  lots: SkuLot[];
++  busy: boolean;
++}>();
++
++const emit = defineEmits<{
++  trigger: [payload: { lotCode: string; reason: string }];
++}>();
++
++const recallLotCode = ref<string>('');
++const recallReason = ref<string>('');
++
++watch(
++  () => props.lots,
++  (rows) => {
++    if (!recallLotCode.value && rows.length > 0) {
++      recallLotCode.value = rows[0].lotCode;
++    }
++  },
++  { immediate: true },
++);
++
++function submitRecall() {
++  if (!recallLotCode.value || !recallReason.value.trim()) {
++    return;
++  }
++  emit('trigger', { lotCode: recallLotCode.value, reason: recallReason.value.trim() });
++  recallReason.value = '';
++}
++</script>
++
++<template>
++  <section class="card" data-testid="recall-panel">
++    <h2>Lot-Recall Quarantine Control</h2>
++    <p style="font-size: 0.85rem; color: var(--muted); margin-top: 0">
++      Quarantining a lot blocks future allocations and transitions bound unshipped orders to RECALL_HOLD.
++    </p>
++
++    <form @submit.prevent="submitRecall">
++      <div class="field">
++        <label for="recall-lot-select">Target SKU Lot</label>
++        <select id="recall-lot-select" v-model="recallLotCode" data-testid="recall-lot-select">
++          <option v-for="lot in lots" :key="lot.lotCode" :value="lot.lotCode">
++            {{ lot.lotCode }} | {{ lot.drugName }} [{{ lot.scheduleClass }}]{{ lot.recalled ? ' (RECALLED)' : '' }}
++          </option>
++        </select>
++      </div>
++
++      <div class="field">
++        <label for="recall-reason-input">Recall Reason</label>
++        <input
++          id="recall-reason-input"
++          v-model="recallReason"
++          type="text"
++          placeholder="e.g., Stability excursion in batch"
++          data-testid="recall-reason-input"
++        />
++      </div>
++
++      <button
++        type="submit"
++        class="btn btn-danger"
++        :disabled="busy || !recallReason.trim()"
++        data-testid="trigger-recall-btn"
++      >
++        {{ busy ? 'Quarantining...' : 'Quarantine Lot' }}
++      </button>
++    </form>
++  </section>
++</template>
+diff --git a/workspace/frontend/src/components/SplitBackorderModal.vue b/workspace/frontend/src/components/SplitBackorderModal.vue
+new file mode 100644
+index 0000000..fd8bae0
+--- /dev/null
++++ b/workspace/frontend/src/components/SplitBackorderModal.vue
+@@ -0,0 +1,99 @@
++<script setup lang="ts">
++import { computed } from 'vue';
++import type { SkuLot } from '../types/pharma';
++
++const props = defineProps<{
++  visible: boolean;
++  lot: SkuLot | null;
++  requestedQty: number;
++  submitting: boolean;
++}>();
++
++const emit = defineEmits<{
++  confirm: [];
++  cancel: [];
++}>();
++
++const readyQty = computed(() => {
++  if (!props.lot) return 0;
++  return Math.min(Math.max(0, props.lot.availableQty), Math.max(0, props.requestedQty));
++});
++
++const backorderQty = computed(() => Math.max(0, props.requestedQty - readyQty.value));
++
++const readyTotal = computed(() => {
++  if (!props.lot) return '0.00';
++  return (Number(props.lot.unitPrice) * readyQty.value).toFixed(2);
++});
++
++const backorderTotal = computed(() => {
++  if (!props.lot) return '0.00';
++  return (Number(props.lot.unitPrice) * backorderQty.value).toFixed(2);
++});
++
++const combinedTotal = computed(() => {
++  if (!props.lot) return '0.00';
++  return (Number(props.lot.unitPrice) * props.requestedQty).toFixed(2);
++});
++</script>
++
++<template>
++  <div v-if="visible && lot" class="modal-backdrop" role="dialog" aria-modal="true" data-testid="split-modal">
++    <div class="modal-box">
++      <h2 style="margin-top: 0">Partial Inventory Split Backorder</h2>
++      <p style="font-size: 0.9rem; color: var(--muted)">
++        Requested <strong>{{ requestedQty }}</strong> units of
++        <strong>{{ lot.lotCode }}</strong> ({{ lot.drugName }}), while
++        <strong>{{ lot.availableQty }}</strong> units are immediately available.
++      </p>
++
++      <table>
++        <thead>
++          <tr>
++            <th>Line Status</th>
++            <th>Quantity</th>
++            <th>Line Total</th>
++          </tr>
++        </thead>
++        <tbody>
++          <tr v-if="readyQty > 0">
++            <td><span class="badge badge-ok">READY_TO_SHIP</span></td>
++            <td>{{ readyQty }}</td>
++            <td>${{ readyTotal }}</td>
++          </tr>
++          <tr>
++            <td><span class="badge badge-warn">BACKORDERED</span></td>
++            <td>{{ backorderQty }}</td>
++            <td>${{ backorderTotal }}</td>
++          </tr>
++          <tr>
++            <td><strong>Combined Order Total</strong></td>
++            <td><strong>{{ requestedQty }}</strong></td>
++            <td><strong>${{ combinedTotal }}</strong></td>
++          </tr>
++        </tbody>
++      </table>
++
++      <div class="modal-actions">
++        <button
++          type="button"
++          class="btn btn-secondary"
++          :disabled="submitting"
++          data-testid="cancel-split-btn"
++          @click="emit('cancel')"
++        >
++          Cancel
++        </button>
++        <button
++          type="button"
++          class="btn btn-primary"
++          :disabled="submitting"
++          data-testid="confirm-split-btn"
++          @click="emit('confirm')"
++        >
++          {{ submitting ? 'Submitting...' : 'Confirm Split Order' }}
++        </button>
++      </div>
++    </div>
++  </div>
++</template>
+diff --git a/workspace/frontend/src/composables/useSplitPreview.ts b/workspace/frontend/src/composables/useSplitPreview.ts
+new file mode 100644
+index 0000000..592f78c
+--- /dev/null
++++ b/workspace/frontend/src/composables/useSplitPreview.ts
+@@ -0,0 +1,23 @@
++import { computed, type Ref } from 'vue';
++import type { SkuLot } from '../types/pharma';
++
++export function useSplitPreview(selectedLot: Ref<SkuLot | null>, requestedQty: Ref<number>) {
++  const needsSplitModal = computed(() => {
++    const lot = selectedLot.value;
++    if (!lot || lot.recalled) {
++      return false;
++    }
++    return Number(requestedQty.value || 0) > lot.availableQty;
++  });
++
++  const estimatedTotal = computed(() => {
++    const lot = selectedLot.value;
++    if (!lot) return '0.00';
++    return (Number(lot.unitPrice) * Number(requestedQty.value || 0)).toFixed(2);
++  });
++
++  return {
++    needsSplitModal,
++    estimatedTotal,
++  };
++}
+diff --git a/workspace/frontend/src/stores/pharmaStore.ts b/workspace/frontend/src/stores/pharmaStore.ts
+new file mode 100644
+index 0000000..ba3dcc4
+--- /dev/null
++++ b/workspace/frontend/src/stores/pharmaStore.ts
+@@ -0,0 +1,108 @@
++import { defineStore } from 'pinia';
++import { ref } from 'vue';
++import {
++  ApiError,
++  createOrder,
++  fetchClinicQuotas,
++  fetchClinics,
++  fetchLots,
++  fetchOrders,
++  fetchRecalls,
++  triggerLotRecall,
++} from '../api/pharmaApi';
++import type { Clinic, OrderResponse, QuotaSummary, RecallInfo, SkuLot } from '../types/pharma';
++
++export const usePharmaStore = defineStore('pharma', () => {
++  const clinics = ref<Clinic[]>([]);
++  const lots = ref<SkuLot[]>([]);
++  const orders = ref<OrderResponse[]>([]);
++  const quotas = ref<QuotaSummary[]>([]);
++  const recalls = ref<RecallInfo[]>([]);
++  const selectedClinicId = ref<number>(1);
++  const submitting = ref<boolean>(false);
++  const recallBusy = ref<boolean>(false);
++  const errorMsg = ref<string>('');
++  const successMsg = ref<string>('');
++
++  async function loadQuotas(clinicId: number): Promise<void> {
++    quotas.value = await fetchClinicQuotas(clinicId);
++  }
++
++  async function refreshAll(): Promise<void> {
++    const [clinicRows, lotRows, orderRows, recallRows] = await Promise.all([
++      fetchClinics(),
++      fetchLots(),
++      fetchOrders(40),
++      fetchRecalls(),
++    ]);
++    clinics.value = clinicRows;
++    lots.value = lotRows;
++    orders.value = orderRows;
++    recalls.value = recallRows;
++    await loadQuotas(selectedClinicId.value);
++  }
++
++  async function submitWholesaleOrder(
++    lotCode: string,
++    quantity: number,
++    notes: string,
++  ): Promise<boolean> {
++    errorMsg.value = '';
++    successMsg.value = '';
++    submitting.value = true;
++    try {
++      const created = await createOrder({
++        clinicId: selectedClinicId.value,
++        notes,
++        items: [{ lotCode, quantity }],
++      });
++      successMsg.value = `Order ${created.orderNumber} created (${created.status}) totaling $${Number(created.totalAmount).toFixed(2)}.`;
++      await refreshAll();
++      return true;
++    } catch (err) {
++      if (err instanceof ApiError) {
++        const rem = err.body.remaining_quota;
++        errorMsg.value = rem !== undefined
++          ? `${err.message} (remaining_quota: ${String(rem)})`
++          : err.message;
++      } else {
++        errorMsg.value = 'Unexpected checkout error';
++      }
++      return false;
++    } finally {
++      submitting.value = false;
++    }
++  }
++
++  async function quarantineLot(lotCode: string, reason: string): Promise<void> {
++    errorMsg.value = '';
++    successMsg.value = '';
++    recallBusy.value = true;
++    try {
++      const res = await triggerLotRecall(lotCode, reason, 'qa_pinia_portal');
++      successMsg.value = `Lot ${res.lotCode} quarantined; ${res.heldOrderCount} unshipped orders placed on RECALL_HOLD.`;
++      await refreshAll();
++    } catch (err) {
++      errorMsg.value = err instanceof ApiError ? err.message : 'Failed to quarantine lot';
++    } finally {
++      recallBusy.value = false;
++    }
++  }
++
++  return {
++    clinics,
++    lots,
++    orders,
++    quotas,
++    recalls,
++    selectedClinicId,
++    submitting,
++    recallBusy,
++    errorMsg,
++    successMsg,
++    loadQuotas,
++    refreshAll,
++    submitWholesaleOrder,
++    quarantineLot,
++  };
++});
+diff --git a/workspace/frontend/src/types/pharma.ts b/workspace/frontend/src/types/pharma.ts
+index ccd5876..6363dad 100644
+--- a/workspace/frontend/src/types/pharma.ts
++++ b/workspace/frontend/src/types/pharma.ts
+@@ -54,3 +54,24 @@ export interface CreateOrderPayload {
+   notes: string;
+   items: Array<{ lotCode: string; quantity: number }>;
+ }
++
++export interface QuotaSummary {
++  scheduleClass: 'CII' | 'CIII' | 'CIV';
++  quotaLimit: number;
++  used30d: number;
++  remaining_quota: number;
++  windowDays: number;
++  nearLimit: boolean;
++}
++
++export interface RecallInfo {
++  lotCode: string;
++  skuCode: string;
++  drugName: string;
++  recalled: boolean;
++  recallReason: string;
++  recalledAt: string;
++  heldOrderCount: number;
++  heldOrderIds: number[];
++  shippedOrderCount: number;
++}

@@ -1,0 +1,38 @@
+ Container ch18832-db-1 Running 
+ Container ch18832-app-1 Running 
+ Container ch18832-verifier-1 Creating 
+ Container ch18832-verifier-1 Created 
+ Container ch18832-db-1 Waiting 
+ Container ch18832-db-1 Healthy 
+ Container ch18832-app-1 Waiting 
+ Container ch18832-app-1 Healthy 
+ Container ch18832-verifier-1 Starting 
+ Container ch18832-verifier-1 Started 
+ Container ch18832-db-1 Waiting 
+ Container ch18832-app-1 Waiting 
+ Container ch18832-verifier-1 Waiting 
+ Container ch18832-db-1 Healthy 
+ Container ch18832-verifier-1 Healthy 
+ Container ch18832-app-1 Healthy 
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-8.3.4, pluggy-1.7.0 -- /usr/local/bin/python3.12
+rootdir: /verifier
+collecting ... collected 12 items
+
+test_quota_recall.py::test_v1_otc_parity_and_p95_latency OTC_P95_MS=22.33
+PASSED
+test_quota_recall.py::test_invalid_inputs_return_422 PASSED
+test_quota_recall.py::test_rolling_30_day_quota_boundary PASSED
+test_quota_recall.py::test_lot_recall_quarantine_atomic_hold PASSED
+test_split_concurrency.py::test_concurrent_quota_race_16_threads PASSED
+test_split_concurrency.py::test_partial_inventory_split_backorder_numeric_parity PASSED
+test_split_concurrency.py::test_zero_stock_full_backorder PASSED
+test_split_concurrency.py::test_concurrent_partial_stock_split_no_negative_inventory PASSED
+test_e2e_playwright.py::test_e2e_otc_checkout_persists PASSED
+test_e2e_playwright.py::test_e2e_quota_warning_and_409_rejection PASSED
+test_e2e_playwright.py::test_e2e_split_backorder_modal_and_persistence PASSED
+test_e2e_playwright.py::test_e2e_lot_recall_banner_and_hold_transition PASSED
+
+============================== 12 passed in 9.16s ==============================
+VERIFIER_ELAPSED_SECONDS=10
+ORACLE_EXIT_CODE=0

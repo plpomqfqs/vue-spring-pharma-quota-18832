@@ -1,0 +1,21 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: pharma-wholesale-quota
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:pharma}
+    username: ${POSTGRES_USER:pharma}
+    password: ${POSTGRES_PASSWORD:pharma}
+    hikari:
+      maximum-pool-size: 32
+      minimum-idle: 6
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+    serialization:
+      write-dates-as-timestamps: false

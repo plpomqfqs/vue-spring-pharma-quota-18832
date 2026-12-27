@@ -1,0 +1,131 @@
+ Container ch18832-db-1 Running 
+ Container ch18832-app-1 Running 
+ Container ch18832-verifier-1 Creating 
+ Container ch18832-verifier-1 Created 
+ Container ch18832-db-1 Waiting 
+ Container ch18832-db-1 Healthy 
+ Container ch18832-app-1 Waiting 
+ Container ch18832-app-1 Healthy 
+ Container ch18832-verifier-1 Starting 
+ Container ch18832-verifier-1 Started 
+ Container ch18832-app-1 Waiting 
+ Container ch18832-verifier-1 Waiting 
+ Container ch18832-db-1 Waiting 
+ Container ch18832-app-1 Healthy 
+ Container ch18832-db-1 Healthy 
+ Container ch18832-verifier-1 Healthy 
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-8.3.4, pluggy-1.7.0 -- /usr/local/bin/python3.12
+rootdir: /verifier
+collecting ... collected 12 items
+
+test_quota_recall.py::test_v1_otc_parity_and_p95_latency OTC_P95_MS=28.92
+PASSED
+test_quota_recall.py::test_invalid_inputs_return_422 FAILED
+test_quota_recall.py::test_rolling_30_day_quota_boundary FAILED
+test_quota_recall.py::test_lot_recall_quarantine_atomic_hold FAILED
+test_split_concurrency.py::test_concurrent_quota_race_16_threads FAILED
+test_split_concurrency.py::test_partial_inventory_split_backorder_numeric_parity FAILED
+test_split_concurrency.py::test_zero_stock_full_backorder FAILED
+test_split_concurrency.py::test_concurrent_partial_stock_split_no_negative_inventory FAILED
+test_e2e_playwright.py::test_e2e_otc_checkout_persists PASSED
+test_e2e_playwright.py::test_e2e_quota_warning_and_409_rejection FAILED
+test_e2e_playwright.py::test_e2e_split_backorder_modal_and_persistence FAILED
+test_e2e_playwright.py::test_e2e_lot_recall_banner_and_hold_transition FAILED
+
+=================================== FAILURES ===================================
+________________________ test_invalid_inputs_return_422 ________________________
+test_quota_recall.py:98: in test_invalid_inputs_return_422
+    assert bad_recall.status == 422, f"Expected 422 for blank recall reason, got {bad_recall.status}"
+E   AssertionError: Expected 422 for blank recall reason, got 501
+E   assert 501 == 422
+E    +  where 501 = HttpResponse(status=501, headers={'content-type': 'application/json', 'transfer-encoding': 'chunked', 'date': 'Sun, 27 Dec 2026 15:32:09 GMT', 'connection': 'close'}, text='{"message":"Lot recall quarantine workflow is not implemented in V1 baseline","error":"NOT_IMPLEMENTED","lotCode":"LOT-418832-007"}', json_body={'message': 'Lot recall quarantine workflow is not implemented in V1 baseline', 'error': 'NOT_IMPLEMENTED', 'lotCode': 'LOT-418832-007'}, elapsed_ms=12.102453008992597).status
+______________________ test_rolling_30_day_quota_boundary ______________________
+test_quota_recall.py:104: in test_rolling_30_day_quota_boundary
+    assert quotas_resp.status == 200, f"Expected 200 from quotas endpoint, got {quotas_resp.status}"
+E   AssertionError: Expected 200 from quotas endpoint, got 404
+E   assert 404 == 200
+E    +  where 404 = HttpResponse(status=404, headers={'vary': 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers', 'content-type': 'application/json', 'transfer-encoding': 'chunked', 'date': 'Sun, 27 Dec 2026 15:32:09 GMT'}, text='{"timestamp":"2026-12-27T15:32:09.839+00:00","status":404,"error":"Not Found","path":"/api/clinics/1/quotas"}', json_body={'timestamp': '2026-12-27T15:32:09.839+00:00', 'status': 404, 'error': 'Not Found', 'path': '/api/clinics/1/quotas'}, elapsed_ms=39.04316200350877).status
+____________________ test_lot_recall_quarantine_atomic_hold ____________________
+test_quota_recall.py:173: in test_lot_recall_quarantine_atomic_hold
+    assert recall_resp.status == 200, f"Expected 200 on lot recall, got {recall_resp.status}: {recall_resp.text}"
+E   AssertionError: Expected 200 on lot recall, got 501: {"message":"Lot recall quarantine workflow is not implemented in V1 baseline","error":"NOT_IMPLEMENTED","lotCode":"LOT-418832-021"}
+E   assert 501 == 200
+E    +  where 501 = HttpResponse(status=501, headers={'content-type': 'application/json', 'transfer-encoding': 'chunked', 'date': 'Sun, 27 Dec 2026 15:32:09 GMT', 'connection': 'close'}, text='{"message":"Lot recall quarantine workflow is not implemented in V1 baseline","error":"NOT_IMPLEMENTED","lotCode":"LOT-418832-021"}', json_body={'message': 'Lot recall quarantine workflow is not implemented in V1 baseline', 'error': 'NOT_IMPLEMENTED', 'lotCode': 'LOT-418832-021'}, elapsed_ms=4.80503799917642).status
+____________________ test_concurrent_quota_race_16_threads _____________________
+test_split_concurrency.py:48: in test_concurrent_quota_race_16_threads
+    assert len(created) == 1, f"Expected exactly 1x201, got {len(created)}x201 and {len(conflicts)}x409"
+E   AssertionError: Expected exactly 1x201, got 16x201 and 0x409
+E   assert 16 == 1
+E    +  where 16 = len([HttpResponse(status=201, headers={'content-type': 'application/json', 'transfer-encoding': 'chunked', 'date': 'Sun, 27 Dec 2026 15:32:10 GMT'}, text='{"id":176,"orderNumber":"ORD-418832-0176","clinicId":5,"clinicCode":"CLN-005","status":"CONFIRMED","totalAmount":1690.00,"notes":"Concurrent CII race #0","placedAt":"2026-12-27T15:32:10.138942990Z","items":[{"id":175,"lotCode":"LOT-418832-019","skuCode":"SKU-C2-01","drugName":"Hydromorphone 2mg Vial","scheduleClass":"CII","quantity":20,"unitPrice":84.50,"lineTotal":1690.00}]}', json_body={'id': 176, 'orderNumber': 'ORD-418832-0176', 'clinicId': 5, 'clinicCode': 'CLN-005', 'status': 'CONFIRMED', 'totalAmount': 1690.0, 'notes': 'Concurrent CII race #0', 'placedAt': '2026-12-27T15:32:10.138942990Z', 'items': [{'id': 175, 'lotCode': 'LOT-418832-019', 'skuCode': 'SKU-C2-01', 'drugName': 'Hydromorphone 2mg Vial', 'scheduleClass': 'CII', 'quantity': 20, 'unitPrice': 84.5, 'lineTotal': 1690.0}]}, elapsed_ms=87.46091299690306), HttpResponse(status=201, headers={'content-type': 'application/json', 'transfer-encoding': 'chunked', 'date': 'Sun, 27 Dec 2026 15:32:10 GMT'}, text='{"id":174,"orderNumber":"ORD-418832-0174","clinicId":5,"clinicCode...: 172, 'lotCode': 'LOT-418832-019', 'skuCode': 'SKU-C2-01', 'drugName': 'Hydromorphone 2mg Vial', 'scheduleClass': 'CII', 'quantity': 20, 'unitPrice': 84.5, 'lineTotal': 1690.0}]}, elapsed_ms=18.601518007926643), HttpResponse(status=201, headers={'content-type': 'application/json', 'transfer-encoding': 'chunked', 'date': 'Sun, 27 Dec 2026 15:32:10 GMT'}, text='{"id":180,"orderNumber":"ORD-418832-0180","clinicId":5,"clinicCode":"CLN-005","status":"CONFIRMED","totalAmount":1690.00,"notes":"Concurrent CII race #5","placedAt":"2026-12-27T15:32:10.157626740Z","items":[{"id":179,"lotCode":"LOT-418832-019","skuCode":"SKU-C2-01","drugName":"Hydromorphone 2mg Vial","scheduleClass":"CII","quantity":20,"unitPrice":84.50,"lineTotal":1690.00}]}', json_body={'id': 180, 'orderNumber': 'ORD-418832-0180', 'clinicId': 5, 'clinicCode': 'CLN-005', 'status': 'CONFIRMED', 'totalAmount': 1690.0, 'notes': 'Concurrent CII race #5', 'placedAt': '2026-12-27T15:32:10.157626740Z', 'items': [{'id': 179, 'lotCode': 'LOT-418832-019', 'skuCode': 'SKU-C2-01', 'drugName': 'Hydromorphone 2mg Vial', 'scheduleClass': 'CII', 'quantity': 20, 'unitPrice': 84.5, 'lineTotal': 1690.0}]}, elapsed_ms=108.50251700321678), ...])
+____________ test_partial_inventory_split_backorder_numeric_parity _____________
+test_split_concurrency.py:75: in test_partial_inventory_split_backorder_numeric_parity
+    assert resp.status == 201, f"Expected 201 for split backorder, got {resp.status}: {resp.text}"
+E   AssertionError: Expected 201 for split backorder, got 409: {"error":"INSUFFICIENT_INVENTORY","message":"Insufficient inventory for lot LOT-418832-003: requested 12, available 7"}
+E   assert 409 == 201
+E    +  where 409 = HttpResponse(status=409, headers={'content-type': 'application/json', 'transfer-encoding': 'chunked', 'date': 'Sun, 27 Dec 2026 15:32:10 GMT'}, text='{"error":"INSUFFICIENT_INVENTORY","message":"Insufficient inventory for lot LOT-418832-003: requested 12, available 7"}', json_body={'error': 'INSUFFICIENT_INVENTORY', 'message': 'Insufficient inventory for lot LOT-418832-003: requested 12, available 7'}, elapsed_ms=12.032219005050138).status
+________________________ test_zero_stock_full_backorder ________________________
+test_split_concurrency.py:122: in test_zero_stock_full_backorder
+    assert resp.status == 201, f"Expected 201 for zero-stock backorder, got {resp.status}: {resp.text}"
+E   AssertionError: Expected 201 for zero-stock backorder, got 409: {"error":"INSUFFICIENT_INVENTORY","message":"Insufficient inventory for lot LOT-418832-006: requested 4, available 0"}
+E   assert 409 == 201
+E    +  where 409 = HttpResponse(status=409, headers={'content-type': 'application/json', 'transfer-encoding': 'chunked', 'date': 'Sun, 27 Dec 2026 15:32:10 GMT'}, text='{"error":"INSUFFICIENT_INVENTORY","message":"Insufficient inventory for lot LOT-418832-006: requested 4, available 0"}', json_body={'error': 'INSUFFICIENT_INVENTORY', 'message': 'Insufficient inventory for lot LOT-418832-006: requested 4, available 0'}, elapsed_ms=12.158577999798581).status
+__________ test_concurrent_partial_stock_split_no_negative_inventory ___________
+test_split_concurrency.py:158: in test_concurrent_partial_stock_split_no_negative_inventory
+    assert int(db.lot_by_code("LOT-418832-005")["available_qty"]) == 0
+E   assert 5 == 0
+E    +  where 5 = int(5)
+___________________ test_e2e_quota_warning_and_409_rejection ___________________
+test_e2e_playwright.py:46: in test_e2e_quota_warning_and_409_rejection
+    page.get_by_test_id("quota-panel").wait_for(state="visible", timeout=8000)
+/usr/local/lib/python3.12/site-packages/playwright/sync_api/_generated.py:17843: in wait_for
+    self._sync(self._impl_obj.wait_for(timeout=timeout, state=state))
+/usr/local/lib/python3.12/site-packages/playwright/_impl/_locator.py:679: in wait_for
+    await self._frame.wait_for_selector(
+/usr/local/lib/python3.12/site-packages/playwright/_impl/_frame.py:323: in wait_for_selector
+    await self._channel.send("waitForSelector", locals_to_params(locals()))
+/usr/local/lib/python3.12/site-packages/playwright/_impl/_connection.py:61: in send
+    return await self._connection.wrap_api_call(
+/usr/local/lib/python3.12/site-packages/playwright/_impl/_connection.py:528: in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E   playwright._impl._errors.TimeoutError: Locator.wait_for: Timeout 8000ms exceeded.
+E   Call log:
+E     - waiting for get_by_test_id("quota-panel") to be visible
+________________ test_e2e_split_backorder_modal_and_persistence ________________
+test_e2e_playwright.py:73: in test_e2e_split_backorder_modal_and_persistence
+    expect(modal).to_be_visible(timeout=8000)
+E   AssertionError: Locator expected to be visible
+E   Actual value: <element(s) not found> 
+E   Call log:
+E     - LocatorAssertions.to_be_visible with timeout 8000ms
+E     -   - waiting for get_by_test_id("split-modal")
+________________ test_e2e_lot_recall_banner_and_hold_transition ________________
+test_e2e_playwright.py:104: in test_e2e_lot_recall_banner_and_hold_transition
+    page.get_by_test_id("recall-lot-select").select_option("LOT-418832-022")
+/usr/local/lib/python3.12/site-packages/playwright/sync_api/_generated.py:17400: in select_option
+    self._sync(
+/usr/local/lib/python3.12/site-packages/playwright/_impl/_locator.py:566: in select_option
+    return await self._frame.select_option(
+/usr/local/lib/python3.12/site-packages/playwright/_impl/_frame.py:678: in select_option
+    return await self._channel.send("selectOption", params)
+/usr/local/lib/python3.12/site-packages/playwright/_impl/_connection.py:61: in send
+    return await self._connection.wrap_api_call(
+/usr/local/lib/python3.12/site-packages/playwright/_impl/_connection.py:528: in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E   playwright._impl._errors.TimeoutError: Locator.select_option: Timeout 8000ms exceeded.
+E   Call log:
+E     - waiting for get_by_test_id("recall-lot-select")
+=========================== short test summary info ============================
+FAILED test_quota_recall.py::test_invalid_inputs_return_422 - AssertionError:...
+FAILED test_quota_recall.py::test_rolling_30_day_quota_boundary - AssertionEr...
+FAILED test_quota_recall.py::test_lot_recall_quarantine_atomic_hold - Asserti...
+FAILED test_split_concurrency.py::test_concurrent_quota_race_16_threads - Ass...
+FAILED test_split_concurrency.py::test_partial_inventory_split_backorder_numeric_parity
+FAILED test_split_concurrency.py::test_zero_stock_full_backorder - AssertionE...
+FAILED test_split_concurrency.py::test_concurrent_partial_stock_split_no_negative_inventory
+FAILED test_e2e_playwright.py::test_e2e_quota_warning_and_409_rejection - pla...
+FAILED test_e2e_playwright.py::test_e2e_split_backorder_modal_and_persistence
+FAILED test_e2e_playwright.py::test_e2e_lot_recall_banner_and_hold_transition
+======================== 10 failed, 2 passed in 29.15s =========================
+VERIFIER_ELAPSED_SECONDS=30
+NOP_EXIT_CODE=1

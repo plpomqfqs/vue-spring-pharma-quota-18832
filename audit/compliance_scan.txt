@@ -1,0 +1,21 @@
+HARBOR COMPLIANCE SCAN REPORT
+=============================
+Target: /tmp/vue_spring_pharma_quota_18832
+Status: PASS
+Components Scanned: 6
+Blocked License Violations: 0
+Weak Copyleft Warnings: 0
+Unknown / Unresolved Licenses: 0
+Secret / PII Findings: 0
+Suppressed Synthetic PII Matches: 0
+
+[License Violations]
+  None
+
+[Secret & PII Findings]
+  None
+
+[Ecosystem Summary]
+  node: 1
+  python: 3
+  repository: 2

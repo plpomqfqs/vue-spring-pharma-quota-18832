@@ -1,0 +1,185 @@
+=== NEGATIVE CONTROL A: unlocked-quota (checks 30d quota without DB row lock) ===
+ Container ch18832-db-1 Running 
+ Container ch18832-app-1 Running 
+ Container ch18832-verifier-1 Creating 
+ Container ch18832-verifier-1 Created 
+ Container ch18832-db-1 Waiting 
+ Container ch18832-db-1 Healthy 
+ Container ch18832-app-1 Waiting 
+ Container ch18832-app-1 Healthy 
+ Container ch18832-verifier-1 Starting 
+ Container ch18832-verifier-1 Started 
+ Container ch18832-db-1 Waiting 
+ Container ch18832-app-1 Waiting 
+ Container ch18832-verifier-1 Waiting 
+ Container ch18832-db-1 Healthy 
+ Container ch18832-app-1 Healthy 
+ Container ch18832-verifier-1 Healthy 
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-8.3.4, pluggy-1.7.0 -- /usr/local/bin/python3.12
+rootdir: /verifier
+collecting ... collected 12 items
+
+test_quota_recall.py::test_v1_otc_parity_and_p95_latency OTC_P95_MS=73.96
+PASSED
+test_quota_recall.py::test_invalid_inputs_return_422 PASSED
+test_quota_recall.py::test_rolling_30_day_quota_boundary PASSED
+test_quota_recall.py::test_lot_recall_quarantine_atomic_hold PASSED
+test_split_concurrency.py::test_concurrent_quota_race_16_threads FAILED
+test_split_concurrency.py::test_partial_inventory_split_backorder_numeric_parity PASSED
+test_split_concurrency.py::test_zero_stock_full_backorder PASSED
+test_split_concurrency.py::test_concurrent_partial_stock_split_no_negative_inventory FAILED
+test_e2e_playwright.py::test_e2e_otc_checkout_persists PASSED
+test_e2e_playwright.py::test_e2e_quota_warning_and_409_rejection PASSED
+test_e2e_playwright.py::test_e2e_split_backorder_modal_and_persistence PASSED
+test_e2e_playwright.py::test_e2e_lot_recall_banner_and_hold_transition PASSED
+
+=================================== FAILURES ===================================
+____________________ test_concurrent_quota_race_16_threads _____________________
+test_split_concurrency.py:48: in test_concurrent_quota_race_16_threads
+    assert len(created) == 1, f"Expected exactly 1x201, got {len(created)}x201 and {len(conflicts)}x409"
+E   AssertionError: Expected exactly 1x201, got 6x201 and 10x409
+E   assert 6 == 1
+E    +  where 6 = len([HttpResponse(status=201, headers={'content-type': 'application/json', 'transfer-encoding': 'chunked', 'date': 'Sun, 27 Dec 2026 15:35:06 GMT'}, text='{"id":175,"orderNumber":"ORD-418832-0175","clinicId":5,"clinicCode":"CLN-005","status":"CONFIRMED","totalAmount":1690.00,"notes":"Concurrent CII race #3","placedAt":"2026-12-27T15:35:06.226872634Z","items":[{"id":175,"lotCode":"LOT-418832-019","skuCode":"SKU-C2-01","drugName":"Hydromorphone 2mg Vial","scheduleClass":"CII","quantity":20,"unitPrice":84.50,"lineTotal":1690.00,"lineStatus":"CONFIRMED","parentLineId":null}]}', json_body={'id': 175, 'orderNumber': 'ORD-418832-0175', 'clinicId': 5, 'clinicCode': 'CLN-005', 'status': 'CONFIRMED', 'totalAmount': 1690.0, 'notes': 'Concurrent CII race #3', 'placedAt': '2026-12-27T15:35:06.226872634Z', 'items': [{'id': 175, 'lotCode': 'LOT-418832-019', 'skuCode': 'SKU-C2-01', 'drugName': 'Hydromorphone 2mg Vial', 'scheduleClass': 'CII', 'quantity': 20, 'unitPrice': 84.5, 'lineTotal': 1690.0, 'lineStatus': 'CONFIRMED', 'parentLineId': None}]}, elapsed_ms=119.06077001185622), HttpResponse(status=201, headers={'content-type': 'application/json', 'transfer-encoding': 'chunked', 'date': 'Sun, 27 De...nitPrice': 84.5, 'lineTotal': 1690.0, 'lineStatus': 'CONFIRMED', 'parentLineId': None}]}, elapsed_ms=171.85360100120306), HttpResponse(status=201, headers={'content-type': 'application/json', 'transfer-encoding': 'chunked', 'date': 'Sun, 27 Dec 2026 15:35:06 GMT'}, text='{"id":174,"orderNumber":"ORD-418832-0174","clinicId":5,"clinicCode":"CLN-005","status":"CONFIRMED","totalAmount":1690.00,"notes":"Concurrent CII race #13","placedAt":"2026-12-27T15:35:06.214184438Z","items":[{"id":174,"lotCode":"LOT-418832-019","skuCode":"SKU-C2-01","drugName":"Hydromorphone 2mg Vial","scheduleClass":"CII","quantity":20,"unitPrice":84.50,"lineTotal":1690.00,"lineStatus":"CONFIRMED","parentLineId":null}]}', json_body={'id': 174, 'orderNumber': 'ORD-418832-0174', 'clinicId': 5, 'clinicCode': 'CLN-005', 'status': 'CONFIRMED', 'totalAmount': 1690.0, 'notes': 'Concurrent CII race #13', 'placedAt': '2026-12-27T15:35:06.214184438Z', 'items': [{'id': 174, 'lotCode': 'LOT-418832-019', 'skuCode': 'SKU-C2-01', 'drugName': 'Hydromorphone 2mg Vial', 'scheduleClass': 'CII', 'quantity': 20, 'unitPrice': 84.5, 'lineTotal': 1690.0, 'lineStatus': 'CONFIRMED', 'parentLineId': None}]}, elapsed_ms=104.03250799572561)])
+__________ test_concurrent_partial_stock_split_no_negative_inventory ___________
+test_split_concurrency.py:158: in test_concurrent_partial_stock_split_no_negative_inventory
+    assert int(db.lot_by_code("LOT-418832-005")["available_qty"]) == 0
+E   assert 5 == 0
+E    +  where 5 = int(5)
+=========================== short test summary info ============================
+FAILED test_split_concurrency.py::test_concurrent_quota_race_16_threads - Ass...
+FAILED test_split_concurrency.py::test_concurrent_partial_stock_split_no_negative_inventory
+========================= 2 failed, 10 passed in 9.86s =========================
+VERIFIER_ELAPSED_SECONDS=12
+NEG_UNLOCKED_QUOTA_EXIT_CODE=1
+
+=== NEGATIVE CONTROL B: all-or-nothing-skip (rejects partial stock instead of split backorders) ===
+ Container ch18832-db-1 Running 
+ Container ch18832-app-1 Running 
+ Container ch18832-verifier-1 Creating 
+ Container ch18832-verifier-1 Created 
+ Container ch18832-db-1 Waiting 
+ Container ch18832-db-1 Healthy 
+ Container ch18832-app-1 Waiting 
+ Container ch18832-app-1 Healthy 
+ Container ch18832-verifier-1 Starting 
+ Container ch18832-verifier-1 Started 
+ Container ch18832-app-1 Waiting 
+ Container ch18832-verifier-1 Waiting 
+ Container ch18832-db-1 Waiting 
+ Container ch18832-verifier-1 Healthy 
+ Container ch18832-app-1 Healthy 
+ Container ch18832-db-1 Healthy 
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-8.3.4, pluggy-1.7.0 -- /usr/local/bin/python3.12
+rootdir: /verifier
+collecting ... collected 12 items
+
+test_quota_recall.py::test_v1_otc_parity_and_p95_latency OTC_P95_MS=19.10
+PASSED
+test_quota_recall.py::test_invalid_inputs_return_422 PASSED
+test_quota_recall.py::test_rolling_30_day_quota_boundary PASSED
+test_quota_recall.py::test_lot_recall_quarantine_atomic_hold PASSED
+test_split_concurrency.py::test_concurrent_quota_race_16_threads PASSED
+test_split_concurrency.py::test_partial_inventory_split_backorder_numeric_parity FAILED
+test_split_concurrency.py::test_zero_stock_full_backorder FAILED
+test_split_concurrency.py::test_concurrent_partial_stock_split_no_negative_inventory FAILED
+test_e2e_playwright.py::test_e2e_otc_checkout_persists PASSED
+test_e2e_playwright.py::test_e2e_quota_warning_and_409_rejection PASSED
+test_e2e_playwright.py::test_e2e_split_backorder_modal_and_persistence FAILED
+test_e2e_playwright.py::test_e2e_lot_recall_banner_and_hold_transition PASSED
+
+=================================== FAILURES ===================================
+____________ test_partial_inventory_split_backorder_numeric_parity _____________
+test_split_concurrency.py:75: in test_partial_inventory_split_backorder_numeric_parity
+    assert resp.status == 201, f"Expected 201 for split backorder, got {resp.status}: {resp.text}"
+E   AssertionError: Expected 201 for split backorder, got 409: {"error":"INSUFFICIENT_INVENTORY","message":"All-or-nothing rejection for lot LOT-418832-003"}
+E   assert 409 == 201
+E    +  where 409 = HttpResponse(status=409, headers={'content-type': 'application/json', 'transfer-encoding': 'chunked', 'date': 'Sun, 27 Dec 2026 15:35:56 GMT'}, text='{"error":"INSUFFICIENT_INVENTORY","message":"All-or-nothing rejection for lot LOT-418832-003"}', json_body={'error': 'INSUFFICIENT_INVENTORY', 'message': 'All-or-nothing rejection for lot LOT-418832-003'}, elapsed_ms=12.569858998176642).status
+________________________ test_zero_stock_full_backorder ________________________
+test_split_concurrency.py:122: in test_zero_stock_full_backorder
+    assert resp.status == 201, f"Expected 201 for zero-stock backorder, got {resp.status}: {resp.text}"
+E   AssertionError: Expected 201 for zero-stock backorder, got 409: {"error":"INSUFFICIENT_INVENTORY","message":"All-or-nothing rejection for lot LOT-418832-006"}
+E   assert 409 == 201
+E    +  where 409 = HttpResponse(status=409, headers={'content-type': 'application/json', 'transfer-encoding': 'chunked', 'date': 'Sun, 27 Dec 2026 15:35:56 GMT'}, text='{"error":"INSUFFICIENT_INVENTORY","message":"All-or-nothing rejection for lot LOT-418832-006"}', json_body={'error': 'INSUFFICIENT_INVENTORY', 'message': 'All-or-nothing rejection for lot LOT-418832-006'}, elapsed_ms=12.706766006886028).status
+__________ test_concurrent_partial_stock_split_no_negative_inventory ___________
+test_split_concurrency.py:157: in test_concurrent_partial_stock_split_no_negative_inventory
+    assert all(r.status == 201 for r in responses), [(r.status, r.text) for r in responses]
+E   AssertionError: [(409, '{"error":"INSUFFICIENT_INVENTORY","message":"All-or-nothing rejection for lot LOT-418832-005"}'), (201, '{"id":175,"orderNumber":"ORD-418832-0175","clinicId":6,"clinicCode":"CLN-006","status":"CONFIRMED","totalAmount":314.90,"notes":"Concurrent split #1","placedAt":"2026-12-27T15:35:56.980029381Z","items":[{"id":175,"lotCode":"LOT-418832-005","skuCode":"SKU-OTC-05","drugName":"Omeprazole 20mg Tray","scheduleClass":"OTC","quantity":10,"unitPrice":31.49,"lineTotal":314.90,"lineStatus":"CONFIRMED","parentLineId":null}]}'), (409, '{"error":"INSUFFICIENT_INVENTORY","message":"All-or-nothing rejection for lot LOT-418832-005"}'), (409, '{"error":"INSUFFICIENT_INVENTORY","message":"All-or-nothing rejection for lot LOT-418832-005"}')]
+E   assert False
+E    +  where False = all(<generator object test_concurrent_partial_stock_split_no_negative_inventory.<locals>.<genexpr> at 0x7fa625b57100>)
+________________ test_e2e_split_backorder_modal_and_persistence ________________
+test_e2e_playwright.py:80: in test_e2e_split_backorder_modal_and_persistence
+    expect(page.get_by_test_id("checkout-success")).to_contain_text("PARTIAL_BACKORDER", timeout=8000)
+E   AssertionError: Locator expected to contain text 'PARTIAL_BACKORDER'
+E   Actual value: <element(s) not found> 
+E   Call log:
+E     - LocatorAssertions.to_contain_text with timeout 8000ms
+E     -   - waiting for get_by_test_id("checkout-success")
+=========================== short test summary info ============================
+FAILED test_split_concurrency.py::test_partial_inventory_split_backorder_numeric_parity
+FAILED test_split_concurrency.py::test_zero_stock_full_backorder - AssertionE...
+FAILED test_split_concurrency.py::test_concurrent_partial_stock_split_no_negative_inventory
+FAILED test_e2e_playwright.py::test_e2e_split_backorder_modal_and_persistence
+========================= 4 failed, 8 passed in 15.83s =========================
+VERIFIER_ELAPSED_SECONDS=17
+NEG_ALL_OR_NOTHING_EXIT_CODE=1
+
+=== NEGATIVE CONTROL C: broken-otc-json (breaks V1 OTC status and JSON shape) ===
+ Container ch18832-db-1 Running 
+ Container ch18832-app-1 Running 
+ Container ch18832-verifier-1 Creating 
+ Container ch18832-verifier-1 Created 
+ Container ch18832-db-1 Waiting 
+ Container ch18832-db-1 Healthy 
+ Container ch18832-app-1 Waiting 
+ Container ch18832-app-1 Healthy 
+ Container ch18832-verifier-1 Starting 
+ Container ch18832-verifier-1 Started 
+ Container ch18832-verifier-1 Waiting 
+ Container ch18832-db-1 Waiting 
+ Container ch18832-app-1 Waiting 
+ Container ch18832-db-1 Healthy 
+ Container ch18832-verifier-1 Healthy 
+ Container ch18832-app-1 Healthy 
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-8.3.4, pluggy-1.7.0 -- /usr/local/bin/python3.12
+rootdir: /verifier
+collecting ... collected 12 items
+
+test_quota_recall.py::test_v1_otc_parity_and_p95_latency FAILED
+test_quota_recall.py::test_invalid_inputs_return_422 PASSED
+test_quota_recall.py::test_rolling_30_day_quota_boundary PASSED
+test_quota_recall.py::test_lot_recall_quarantine_atomic_hold PASSED
+test_split_concurrency.py::test_concurrent_quota_race_16_threads PASSED
+test_split_concurrency.py::test_partial_inventory_split_backorder_numeric_parity PASSED
+test_split_concurrency.py::test_zero_stock_full_backorder PASSED
+test_split_concurrency.py::test_concurrent_partial_stock_split_no_negative_inventory PASSED
+test_e2e_playwright.py::test_e2e_otc_checkout_persists FAILED
+test_e2e_playwright.py::test_e2e_quota_warning_and_409_rejection PASSED
+test_e2e_playwright.py::test_e2e_split_backorder_modal_and_persistence PASSED
+test_e2e_playwright.py::test_e2e_lot_recall_banner_and_hold_transition PASSED
+
+=================================== FAILURES ===================================
+______________________ test_v1_otc_parity_and_p95_latency ______________________
+test_quota_recall.py:39: in test_v1_otc_parity_and_p95_latency
+    assert_v1_otc_order_contract(
+contract_checks.py:35: in assert_v1_otc_order_contract
+    assert required_order_keys.issubset(body.keys()), f"Missing V1 keys: {body.keys()}"
+E   AssertionError: Missing V1 keys: dict_keys(['id', 'orderNumber', 'clinicId', 'clinicTag', 'status', 'totalAmount', 'notes', 'placedAt', 'items'])
+________________________ test_e2e_otc_checkout_persists ________________________
+test_e2e_playwright.py:35: in test_e2e_otc_checkout_persists
+    expect(page.get_by_test_id("checkout-success")).to_contain_text("CONFIRMED", timeout=8000)
+E   AssertionError: Locator expected to contain text 'CONFIRMED'
+E   Actual value: Order ORD-418832-0161 created (ALLOCATED_V2) totaling $35.25. 
+E   Call log:
+E     - LocatorAssertions.to_contain_text with timeout 8000ms
+E     -   - waiting for get_by_test_id("checkout-success")
+E     -     12 × locator resolved to <div class="banner banner-ok" data-testid="checkout-success">Order ORD-418832-0161 created (ALLOCATED_V2) tota…</div>
+E     -        - unexpected value "Order ORD-418832-0161 created (ALLOCATED_V2) totaling $35.25."
+=========================== short test summary info ============================
+FAILED test_quota_recall.py::test_v1_otc_parity_and_p95_latency - AssertionEr...
+FAILED test_e2e_playwright.py::test_e2e_otc_checkout_persists - AssertionErro...
+======================== 2 failed, 10 passed in 16.91s =========================
+VERIFIER_ELAPSED_SECONDS=18
+NEG_BROKEN_OTC_JSON_EXIT_CODE=1
